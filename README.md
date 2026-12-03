@@ -125,6 +125,12 @@ To enable:
 
 Images will be available at: `ghcr.io/vtietz/listmagify:latest`
 
+### Transparent remote debugging (macOS/Linux)
+
+`./run.sh remote` runs one visible SSH command from your host using your local
+SSH agent. See [.claude/skills/remote-debug/README.md](.claude/skills/remote-debug/README.md) for setup,
+usage, and security caveats.
+
 ## Quick Start (Local)
 
 > **Note:** All commands below use `./run.sh` (Linux/macOS). Windows users can use `run.bat` with identical commands (e.g., `run.bat up` instead of `./run.sh up`).

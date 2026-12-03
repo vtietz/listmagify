@@ -15,6 +15,7 @@ Commands:
   quality         Run code quality checks (changed files by default, use --all for full gate)
   exec            Run command in container (e.g., exec pnpm add package)
   compose         Run docker compose command (e.g., compose logs -f)
+  remote          Run one visible SSH command (use remote --help for setup)
   init-env        Create .env from .env.example
   preview         Alias for preview-up
   preview-up      Build production image and start local preview (detached)
@@ -56,6 +57,10 @@ EOF
 }
 
 case "${1:-}" in
+  remote)
+    shift
+    exec bash scripts/remote.sh "$@"
+    ;;
   up)
     shift
     docker compose --env-file .env -f docker/docker-compose.yml up web sync-worker "$@"

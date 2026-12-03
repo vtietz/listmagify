@@ -62,3 +62,4 @@ docker/docker-compose.*.override.yml
 playwright-report/
 test-results/
 data/
+.playwright-mcp/
