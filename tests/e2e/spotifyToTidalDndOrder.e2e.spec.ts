@@ -9,7 +9,9 @@ const LAYOUT = '/split-editor?layout=h_p.test-playlist-1.p.test-playlist-2~r-t!'
 
 async function ensureTidalSignedIn(_page: Page, tidalPanel: Locator) {
   const overlay = tidalPanel.locator('[data-testid="panel-auth-overlay"]');
-  if (await overlay.isVisible()) {
+  // The overlay renders once the TIDAL auth status has loaded; give it a moment to appear
+  const overlayShown = await overlay.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false);
+  if (overlayShown) {
     await tidalPanel.getByRole('button', { name: 'Sign in with TIDAL' }).click();
     await expect(overlay).toBeHidden({ timeout: 20_000 });
   }
@@ -58,6 +60,24 @@ async function getTidalTrackUris(page: Page): Promise<string[]> {
       .map((track) => track.uri ?? '')
       .filter((uri) => uri.length > 0);
   });
+}
+
+/**
+ * Indices in `after` that are not part of `before` (matched greedily in order).
+ * The TIDAL mock keeps playlist state across tests, so added URIs may already
+ * exist elsewhere in the playlist; this finds the newly inserted occurrences.
+ */
+function findInsertedIndices(before: string[], after: string[]): number[] {
+  const inserted: number[] = [];
+  let beforeIndex = 0;
+  after.forEach((uri, index) => {
+    if (beforeIndex < before.length && before[beforeIndex] === uri) {
+      beforeIndex += 1;
+    } else {
+      inserted.push(index);
+    }
+  });
+  return inserted;
 }
 
 test.describe('Spotify to TIDAL drag/drop ordering', () => {
@@ -117,6 +137,8 @@ test.describe('Spotify to TIDAL drag/drop ordering', () => {
     await expect(spotifyScroll).toBeVisible({ timeout: 20_000 });
     await expect(tidalScroll).toBeVisible({ timeout: 20_000 });
 
+    const urisBeforeAdd = await getTidalTrackUris(page);
+
     await spotifyTrack1.click();
     await spotifyTrack2.click({ modifiers: ['Control'] });
 
@@ -165,16 +187,15 @@ test.describe('Spotify to TIDAL drag/drop ordering', () => {
     const missingAfterReload = addedUris.filter((uri) => !urisAfterReload.includes(uri));
     expect(missingAfterReload, `Missing URIs after reload. requested=${JSON.stringify(addedUris)} actual=${JSON.stringify(urisAfterReload)}`).toEqual([]);
 
-    const addedIndices = addedUris.map((uri) => urisAfterReload.indexOf(uri));
+    const insertedIndices = findInsertedIndices(urisBeforeAdd, urisAfterReload);
+    const insertedUris = insertedIndices.map((index) => urisAfterReload[index]);
 
-    addedIndices.forEach((index) => {
-      expect(index).toBeGreaterThanOrEqual(0);
-    });
+    // Exactly the added tracks were inserted, in the submitted order
+    expect(insertedUris).toEqual(addedUris);
 
     // Verify all added tracks appear as a contiguous block (adjacent indices)
-    const sortedIndices = [...addedIndices].sort((a, b) => a - b);
-    for (let i = 0; i < sortedIndices.length - 1; i += 1) {
-      expect(sortedIndices[i]! + 1).toBe(sortedIndices[i + 1]!);
+    for (let i = 0; i < insertedIndices.length - 1; i += 1) {
+      expect(insertedIndices[i]! + 1).toBe(insertedIndices[i + 1]!);
     }
 
     // Keep this assertion so failures show the exact request ordering we submitted.

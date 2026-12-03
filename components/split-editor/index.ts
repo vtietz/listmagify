@@ -43,6 +43,7 @@ export { BrowsePanel, BROWSE_PANEL_ID } from './browse/BrowsePanel';
 export { SearchPanel, SEARCH_PANEL_ID } from './browse/SearchPanel';
 export { RecommendationsPanel } from './browse/RecommendationsPanel';
 export { LastfmBrowseTab, LASTFM_PANEL_ID } from './browse/LastfmBrowseTab';
+export { ListenBrainzBrowseTab, LISTENBRAINZ_PANEL_ID } from './browse/ListenBrainzBrowseTab';
 
 // Marker and indicator components
 export { DropIndicator } from '@features/dnd/ui/DropIndicator';

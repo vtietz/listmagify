@@ -87,7 +87,9 @@ test.describe('Add To Marked Button', () => {
 
     const tidalPanel = panels.nth(1);
     const tidalOverlay = tidalPanel.locator('[data-testid="panel-auth-overlay"]');
-    if (await tidalOverlay.isVisible()) {
+    // The overlay renders once the TIDAL auth status has loaded; give it a moment to appear
+    const tidalOverlayShown = await tidalOverlay.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false);
+    if (tidalOverlayShown) {
       await tidalPanel.getByRole('button', { name: 'Sign in with TIDAL' }).click();
       await expect(tidalOverlay).toBeHidden({ timeout: 20_000 });
     }
@@ -202,7 +204,9 @@ test.describe('Add To Marked Button', () => {
 
     const tidalPanel = panels.nth(1);
     const tidalOverlay = tidalPanel.locator('[data-testid="panel-auth-overlay"]');
-    if (await tidalOverlay.isVisible()) {
+    // The overlay renders once the TIDAL auth status has loaded; give it a moment to appear
+    const tidalOverlayShown = await tidalOverlay.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false);
+    if (tidalOverlayShown) {
       await tidalPanel.getByRole('button', { name: 'Sign in with TIDAL' }).click();
       await expect(tidalOverlay).toBeHidden({ timeout: 20_000 });
     }

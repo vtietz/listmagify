@@ -17,6 +17,7 @@ Playlist magic for Spotify. Edit multiple playlists side-by-side with drag-and-d
 - **Mobile Optimized** – Fully responsive with touch-friendly controls. Install as PWA for native app experience on phones and tablets
 - **Integrated Player** – Preview tracks without leaving the app
 - **Last.fm Import** – Import tracks from your Last.fm listening history (loved tracks, top tracks, weekly charts)
+- **ListenBrainz Import** – Import tracks from ListenBrainz listening history (recent listens, loved tracks, top tracks) – optional, no API key needed
 - **Liked Songs Browser** – Access your entire library and copy favorites into playlists
 - **Track Recommendations** – Get suggestions for your playlists
 - **Flexible Sorting** – Sort by position, title, artist, album, duration, or date added
@@ -524,6 +525,8 @@ PLAYLIST_POLL_INTERVAL_SECONDS=30
 
 Import tracks from your Last.fm listening history directly into Spotify playlists. Supports recent tracks, loved tracks, top tracks, and weekly charts.
 
+> **Pro subscription required:** since 1 December 2026, Last.fm only answers read API calls when the **owner of the API key** has an active [Last.fm Pro](https://www.last.fm/pro) subscription. Without it, requests fail with error 33 ("Pro Required"); Listmagify then shows Last.fm as unavailable and hides the tab for an hour before retrying. Your users don't need Pro. See [ListenBrainz Import](#listenbrainz-import-optional) for a free alternative.
+
 ### Get a Last.fm API Key
 
 1. Go to [Last.fm API Account](https://www.last.fm/api/account/create)
@@ -559,6 +562,35 @@ LASTFM_IMPORT_ENABLED=true
 7. Click "Add Selected" to import into your playlist
 
 **Note:** Last.fm import only works with public Last.fm profiles. The feature automatically matches Last.fm tracks to Spotify using artist and track name similarity.
+
+## ListenBrainz Import (Optional)
+
+[ListenBrainz](https://listenbrainz.org) is a free, open listening-history service by the MetaBrainz Foundation. Listmagify can browse any public ListenBrainz profile by username, in its own **ListenBrainz** tab next to Last.fm. Supports recent listens, loved tracks, and top tracks (this/last week, month, quarter, half year, year, or all time).
+
+**No API key is needed**: ListenBrainz reads public data without authentication. The feature is opt-in:
+
+```env
+# .env
+LISTENBRAINZ_IMPORT_ENABLED=true
+```
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `LISTENBRAINZ_IMPORT_ENABLED` | Set to `true` to show the ListenBrainz tab | `false` |
+| `LISTENBRAINZ_TOKEN` | Optional user token; may raise rate limits. Copy it from [listenbrainz.org/settings](https://listenbrainz.org/settings/) | (none) |
+| `LISTENBRAINZ_USER_AGENT` | User-Agent sent to ListenBrainz (they ask for app name and contact) | `Listmagify/1.0 ( <NEXTAUTH_URL> )` |
+| `LISTENBRAINZ_API_BASE` | API root, e.g. for a mock server | `https://api.listenbrainz.org` |
+
+### How It Works
+
+1. Open the browse panel and select the **ListenBrainz** tab
+2. Enter a ListenBrainz username
+3. Choose Recent, Loved, or Top (with a period)
+4. Drag tracks into a playlist or add them at insertion markers; matching to Spotify/TIDAL happens on drop
+
+Recent listens stop after 1,000 entries, as ListenBrainz asks clients not to page through a user's entire history. Top tracks show a notice when ListenBrainz hasn't calculated statistics for a period yet.
+
+**Tip for users:** connect Spotify in your [ListenBrainz settings](https://listenbrainz.org/settings/music-services/details/) to record listens automatically, and import your existing Last.fm history there to keep your past listening.
 
 ## License
 

@@ -1,5 +1,5 @@
 /**
- * Shared types for track importers (Last.fm, etc.)
+ * Shared types for listening-history importers (Last.fm, ListenBrainz)
  */
 
 /**
@@ -71,7 +71,15 @@ export interface ImportPaginationMeta {
   perPage: number;
   totalPages?: number;
   totalItems?: number;
+  /**
+   * Opaque cursor for the next page, for services that paginate by cursor
+   * instead of page number (ListenBrainz recent listens: a `max_ts`).
+   */
+  nextCursor?: string;
 }
+
+/** Non-error notices an import source can attach to an otherwise empty response. */
+export type ImportNotice = 'stats-pending';
 
 /**
  * Response from a track import source
@@ -80,9 +88,32 @@ export interface ImportResponse {
   tracks: ImportedTrackDTO[];
   pagination: ImportPaginationMeta;
   source: ImportSource;
+  notice?: ImportNotice;
 }
 
-export type ImportSource = 'lastfm-recent' | 'lastfm-loved' | 'lastfm-top' | 'lastfm-weekly';
+export type ImportSource =
+  | 'lastfm-recent'
+  | 'lastfm-loved'
+  | 'lastfm-top'
+  | 'lastfm-weekly'
+  | 'listenbrainz-recent'
+  | 'listenbrainz-loved'
+  | 'listenbrainz-top';
+
+/**
+ * Stats ranges for ListenBrainz top tracks. Calendar ranges, not rolling windows:
+ * `week` is the previous calendar week, `this_week` the current one.
+ */
+export type ListenBrainzRange =
+  | 'this_week'
+  | 'week'
+  | 'this_month'
+  | 'month'
+  | 'quarter'
+  | 'half_yearly'
+  | 'this_year'
+  | 'year'
+  | 'all_time';
 
 /**
  * Period options for Last.fm top tracks
@@ -101,4 +132,20 @@ export interface LastfmFetchParams {
   /** From/to timestamps for weekly charts */
   from?: number;
   to?: number;
+}
+
+/** ListenBrainz track lists (no weekly chart, unlike Last.fm). */
+export type ListenBrainzSourceKind = 'recent' | 'loved' | 'top';
+
+/**
+ * Parameters for fetching ListenBrainz tracks
+ */
+export interface ListenBrainzFetchParams {
+  username: string;
+  page?: number;
+  limit?: number;
+  /** Exclusive upper timestamp for recent listens (cursor) */
+  maxTs?: number;
+  /** Stats range for top tracks */
+  range?: ListenBrainzRange;
 }

@@ -3,7 +3,7 @@
  * 
  * Features:
  * - Panel 2 toggle: When on, shows 50/50 split with Panel 1
- * - Browse overlay buttons: Search, Last.fm, Recommendations
+ * - Browse overlay buttons: Search, Last.fm, ListenBrainz (when available), Recommendations
  * - Player toggle: Shows/hides inline player (not overlay for DnD support)
  * - When any overlay is active, Panel 2 hides and overlay takes bottom half
  */
@@ -14,14 +14,17 @@ import {
   Search, 
   Sparkles, 
   Radio, 
+  Headphones,
   Music2,
   LayoutPanelTop,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useDeviceType } from '@shared/hooks/useDeviceType';
+import { useLastfmConfig } from '@features/split-editor/playlist/hooks/useLastfmConfig';
+import { useListenBrainzStatus } from '@features/split-editor/browse/hooks/useListenBrainzTracks';
 import type { PanelConfig } from '@features/split-editor/stores/useSplitGridStore';
 
-export type MobileOverlay = 'none' | 'panel2' | 'search' | 'lastfm' | 'recs' | 'player';
+export type MobileOverlay = 'none' | 'panel2' | 'search' | 'lastfm' | 'listenbrainz' | 'recs' | 'player';
 
 interface MobileBottomNavProps {
   /** Available panels */
@@ -72,6 +75,10 @@ export function MobileBottomNav({
   onSplitFirstPanel,
 }: MobileBottomNavProps) {
   const { isPhone } = useDeviceType();
+  const { listenbrainzEnabled } = useListenBrainzStatus();
+  const { lastfmEnabled, isLastfmStatusLoaded } = useLastfmConfig();
+  // Keep the Last.fm toggle while its status loads; hide it once Last.fm is known to be off
+  const showLastfm = lastfmEnabled || !isLastfmStatusLoaded;
 
   // Only show on phones
   if (!isPhone) {
@@ -120,12 +127,23 @@ export function MobileBottomNav({
         onClick={() => handleToggle('search')}
       />
 
-      <NavButton
-        icon={Radio}
-        label="Last.fm"
-        isActive={activeOverlay === 'lastfm'}
-        onClick={() => handleToggle('lastfm')}
-      />
+      {showLastfm && (
+        <NavButton
+          icon={Radio}
+          label="Last.fm"
+          isActive={activeOverlay === 'lastfm'}
+          onClick={() => handleToggle('lastfm')}
+        />
+      )}
+
+      {listenbrainzEnabled && (
+        <NavButton
+          icon={Headphones}
+          label="ListenBrainz"
+          isActive={activeOverlay === 'listenbrainz'}
+          onClick={() => handleToggle('listenbrainz')}
+        />
+      )}
 
       <NavButton
         icon={Sparkles}

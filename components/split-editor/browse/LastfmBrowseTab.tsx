@@ -125,6 +125,7 @@ export function LastfmBrowseTab({ isActive = true }: LastfmBrowseTabProps) {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     isLoading,
     isError,
     error,
@@ -319,6 +320,8 @@ export function LastfmBrowseTab({ isActive = true }: LastfmBrowseTabProps) {
             contextMenu={contextMenu}
             closeContextMenu={closeContextMenu}
             scrollRef={scrollRef}
+            isFetchNextPageError={isFetchNextPageError}
+            onRetryNextPage={() => void fetchNextPage()}
           />
         </div>
       </div>

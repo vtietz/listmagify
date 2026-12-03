@@ -7,7 +7,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 export function useLastfmConfig() {
-  const { data: lastfmConfig } = useQuery({
+  const { data: lastfmConfig, isFetched } = useQuery({
     queryKey: ['lastfm-status'],
     queryFn: async () => {
       try {
@@ -25,5 +25,6 @@ export function useLastfmConfig() {
 
   return {
     lastfmEnabled: lastfmConfig?.enabled ?? false,
+    isLastfmStatusLoaded: isFetched,
   };
 }

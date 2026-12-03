@@ -30,7 +30,8 @@ import { SplitNodeView } from './SplitNodeView';
 import { BrowsePanel } from '../browse/BrowsePanel';
 import { SearchPanel } from '../browse/SearchPanel';
 import { RecommendationsPanel } from '../browse/RecommendationsPanel';
-import { useMobileOverlayStore, MobileBottomNav } from '../mobile/MobileBottomNav';
+import { MobileBottomNav } from '../mobile/MobileBottomNav';
+import { useResolvedMobileOverlay } from '../mobile/useResolvedMobileOverlay';
 import type { MobileOverlay } from '../mobile/MobileBottomNav';
 import { DndDragOverlay } from '../DndDragOverlay';
 import { SpotifyPlayer } from '@features/player/ui/SpotifyPlayer';
@@ -389,6 +390,9 @@ function MobileOverlayContent({
       {activeOverlay === 'lastfm' && (
         <BrowsePanel defaultTab="lastfm" isMobileOverlay={true} />
       )}
+      {activeOverlay === 'listenbrainz' && (
+        <BrowsePanel defaultTab="listenbrainz" isMobileOverlay={true} />
+      )}
     </div>
   );
 }
@@ -415,9 +419,8 @@ export function SplitGrid() {
   // Panel focus state (for phone layout)
   const { focusedPanelId, focusPanel } = usePanelFocusStore();
   
-  // Mobile overlay state (for phones only)
-  const activeOverlay = useMobileOverlayStore((s) => s.activeOverlay);
-  const setActiveOverlay = useMobileOverlayStore((s) => s.setActiveOverlay);
+  // Mobile overlay state (for phones only), resolved against feature availability
+  const { activeOverlay, setActiveOverlay } = useResolvedMobileOverlay();
   
   // Player state for mini player
   const playbackState = usePlayerStore((s) => s.playbackState);

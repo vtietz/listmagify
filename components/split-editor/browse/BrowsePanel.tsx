@@ -2,9 +2,10 @@
  * BrowsePanel - container component for the right-side browse/search panel.
  * 
  * Contains:
- * - Tab switcher: Spotify | Last.fm
+ * - Tab switcher: Browse | Last.fm | ListenBrainz (each history tab only when available)
  * - SearchPanel: Spotify search with drag-to-playlist support
  * - LastfmBrowseTab: Last.fm profile browsing with lazy matching
+ * - ListenBrainzBrowseTab: ListenBrainz profile browsing with lazy matching
  * - RecommendationsPanel: AI-powered track suggestions based on selection
  * 
  * Features a resizable split between search and recommendations.
@@ -21,9 +22,12 @@ import { parseSelectionKey } from '@/lib/dnd/selection';
 import { cn } from '@/lib/utils';
 import { SearchPanel } from './SearchPanel';
 import { LastfmBrowseTab } from './LastfmBrowseTab';
+import { ListenBrainzBrowseTab } from './ListenBrainzBrowseTab';
+import { useListenBrainzStatus } from '@features/split-editor/browse/hooks/useListenBrainzTracks';
+import { resolveEffectiveBrowseTab } from '@features/split-editor/browse/model/resolveEffectiveBrowseTab';
 import { RecommendationsPanel } from './RecommendationsPanel';
 import { Button } from '@/components/ui/button';
-import { Search, Radio } from 'lucide-react';
+import { Search, Radio, Headphones } from 'lucide-react';
 import type { MusicProviderId } from '@/lib/music-provider/types';
 
 /** Re-export panel ID for backwards compatibility */
@@ -65,9 +69,9 @@ function useSelectedTrackIds(panels: ReturnType<typeof useSplitGridStore.getStat
   }, [panels]);
 }
 
-/** Hook to check if Last.fm is enabled */
+/** Hook to check if Last.fm is enabled (and whether the status has loaded) */
 function useLastfmEnabled() {
-  const { data } = useQuery({
+  const { data, isFetched } = useQuery({
     queryKey: ['lastfm-status'],
     queryFn: async () => {
       const response = await fetch('/api/lastfm/status');
@@ -76,7 +80,7 @@ function useLastfmEnabled() {
     },
     staleTime: Infinity,
   });
-  return data?.enabled ?? false;
+  return { lastfmEnabled: data?.enabled ?? false, isLastfmStatusLoaded: isFetched };
 }
 
 /** Hook for horizontal resize drag behavior */
@@ -134,41 +138,48 @@ function useVerticalResize(initialHeight: number, setHeight: (h: number) => void
   return { isResizing, handleResizeStart };
 }
 
+interface TabOption {
+  tab: BrowseTab;
+  label: string;
+  icon: typeof Search;
+}
+
 /** Tab switcher component */
-function TabSwitcher({ activeTab, setActiveTab }: { 
-  activeTab: BrowseTab; 
+function TabSwitcher({ activeTab, setActiveTab, showLastfm, showListenbrainz }: {
+  activeTab: BrowseTab;
   setActiveTab: (tab: BrowseTab) => void;
+  showLastfm: boolean;
+  showListenbrainz: boolean;
 }) {
+  const tabs: TabOption[] = [
+    { tab: 'browse', label: 'Browse', icon: Search },
+    ...(showLastfm ? [{ tab: 'lastfm' as const, label: 'Last.fm', icon: Radio }] : []),
+    ...(showListenbrainz ? [{ tab: 'listenbrainz' as const, label: 'ListenBrainz', icon: Headphones }] : []),
+  ];
+
+  // Tab semantics keep these distinct from same-named buttons (e.g. the header "Browse" toggle)
   return (
-    <div className="flex border-b border-border">
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => setActiveTab('browse')}
-        className={cn(
-          'flex-1 rounded-none h-9 gap-1.5',
-          activeTab === 'browse'
-            ? 'bg-accent text-accent-foreground'
-            : 'text-muted-foreground hover:text-foreground'
-        )}
-      >
-        <Search className="h-3.5 w-3.5" />
-        Browse
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => setActiveTab('lastfm')}
-        className={cn(
-          'flex-1 rounded-none h-9 gap-1.5',
-          activeTab === 'lastfm' 
-            ? 'bg-accent text-accent-foreground' 
-            : 'text-muted-foreground hover:text-foreground'
-        )}
-      >
-        <Radio className="h-3.5 w-3.5" />
-        Last.fm
-      </Button>
+    <div className="flex border-b border-border" role="tablist" aria-label="Browse sources">
+      {tabs.map(({ tab, label, icon: Icon }) => (
+        <Button
+          key={tab}
+          variant="ghost"
+          size="sm"
+          role="tab"
+          aria-selected={activeTab === tab}
+          data-testid={`browse-tab-${tab}`}
+          onClick={() => setActiveTab(tab)}
+          className={cn(
+            'flex-1 rounded-none h-9 gap-1.5',
+            activeTab === tab
+              ? 'bg-accent text-accent-foreground'
+              : 'text-muted-foreground hover:text-foreground'
+          )}
+        >
+          <Icon className="h-3.5 w-3.5" />
+          {label}
+        </Button>
+      ))}
     </div>
   );
 }
@@ -238,6 +249,10 @@ function BrowsePanelTabContent({
     );
   }
 
+  if (activeTab === 'listenbrainz') {
+    return <ListenBrainzBrowseTab isActive={isActive} />;
+  }
+
   return <LastfmBrowseTab isActive={isActive} />;
 }
 
@@ -296,6 +311,8 @@ function BrowsePanelLayout({
   resizeRef,
   onResizeStart,
   showTabs,
+  showLastfmTab,
+  showListenbrainzTab,
   activeTab,
   setActiveTab,
   showRecs,
@@ -318,6 +335,8 @@ function BrowsePanelLayout({
   resizeRef: React.RefObject<HTMLDivElement | null>;
   onResizeStart: (e: React.MouseEvent) => void;
   showTabs: boolean;
+  showLastfmTab: boolean;
+  showListenbrainzTab: boolean;
   activeTab: BrowseTab;
   setActiveTab: (tab: BrowseTab) => void;
   showRecs: boolean;
@@ -349,7 +368,14 @@ function BrowsePanelLayout({
         />
       ) : null}
 
-      {showTabs ? <TabSwitcher activeTab={activeTab} setActiveTab={setActiveTab} /> : null}
+      {showTabs ? (
+        <TabSwitcher
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          showLastfm={showLastfmTab}
+          showListenbrainz={showListenbrainzTab}
+        />
+      ) : null}
 
       <div className={cn('flex-1 min-h-0 flex flex-col', showRecs && recsExpanded && 'overflow-hidden')}>
         <BrowsePanelTabContent
@@ -399,7 +425,8 @@ export function BrowsePanel({ defaultTab, isMobileOverlay = false }: BrowsePanel
   const resizeRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   
-  const lastfmEnabled = useLastfmEnabled();
+  const { lastfmEnabled, isLastfmStatusLoaded } = useLastfmEnabled();
+  const { listenbrainzEnabled, isStatusLoaded: isListenbrainzStatusLoaded } = useListenBrainzStatus();
   const { selectedTrackIds, excludeTrackIds, playlistId } = useSelectedTrackIds(panels);
   const { isResizing, handleResizeStart } = useHorizontalResize(width, setWidth);
   const { isResizing: isResizingRecs, handleResizeStart: handleRecsResizeStart } = useVerticalResize(recsHeight, setRecsHeight);
@@ -426,7 +453,13 @@ export function BrowsePanel({ defaultTab, isMobileOverlay = false }: BrowsePanel
     );
   }
 
-  const showRecs = shouldShowRecommendations(selectedTrackIds, activeTab, isMobileOverlay);
+  // A stored Last.fm/ListenBrainz tab renders as Browse once that service is known to be
+  // unavailable (render-only, so the persisted tab survives the status request).
+  const effectiveTab = resolveEffectiveBrowseTab(activeTab, {
+    lastfm: { enabled: lastfmEnabled, isLoaded: isLastfmStatusLoaded },
+    listenbrainz: { enabled: listenbrainzEnabled, isLoaded: isListenbrainzStatusLoaded },
+  });
+  const showRecs = shouldShowRecommendations(selectedTrackIds, effectiveTab, isMobileOverlay);
 
   return (
     <BrowsePanelLayout
@@ -436,8 +469,10 @@ export function BrowsePanel({ defaultTab, isMobileOverlay = false }: BrowsePanel
       isResizing={isResizing}
       resizeRef={resizeRef}
       onResizeStart={handleResizeStart}
-      showTabs={lastfmEnabled && !isMobileOverlay}
-      activeTab={activeTab}
+      showTabs={(lastfmEnabled || listenbrainzEnabled) && !isMobileOverlay}
+      showLastfmTab={lastfmEnabled}
+      showListenbrainzTab={listenbrainzEnabled}
+      activeTab={effectiveTab}
       setActiveTab={setActiveTab}
       showRecs={showRecs}
       recsExpanded={recsExpanded}

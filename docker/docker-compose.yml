@@ -124,6 +124,7 @@ services:
     depends_on:
       - spotify-mock
       - tidal-mock
+      - listenbrainz-mock
     networks:
       - test-network
 
@@ -136,6 +137,7 @@ services:
       - "8081:8080"  # Expose for local debugging
     volumes:
       - ../tests/fixtures:/app/fixtures:ro  # Mount fixtures for instant updates
+      - ../docker/mock/server.js:/app/server.js:ro  # Mount server code so mock changes apply without a rebuild
     command:
       - node
       - server.js
@@ -152,6 +154,21 @@ services:
     command:
       - node
       - tidal-server.js
+    networks:
+      - test-network
+
+  listenbrainz-mock:
+    profiles: ["test"]
+    build:
+      context: ..
+      dockerfile: docker/mock/Dockerfile
+    ports:
+      - "8083:8083"
+    volumes:
+      - ../docker/mock/listenbrainz-server.js:/app/listenbrainz-server.js:ro  # Mount server code so mock changes apply without a rebuild
+    command:
+      - node
+      - listenbrainz-server.js
     networks:
       - test-network
 
@@ -183,6 +200,7 @@ services:
       - web-test
       - spotify-mock
       - tidal-mock
+      - listenbrainz-mock
     networks:
       - test-network
 

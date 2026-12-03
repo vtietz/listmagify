@@ -1,5 +1,8 @@
 /**
- * LastfmBrowseList - Virtualized list of Last.fm tracks
+ * LastfmBrowseList - Virtualized list of listening-history tracks.
+ *
+ * Renders Last.fm tracks by default; the ListenBrainz tab reuses it with its
+ * own panelId, serviceLabel, and notice.
  */
 
 'use client';
@@ -8,7 +11,7 @@
 import { useRef, useEffect, useDeferredValue } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { Loader2, Radio } from 'lucide-react';
+import { Loader2, Radio, RotateCcw } from 'lucide-react';
 import { TrackRow } from '../TrackRow';
 import { TrackContextMenu } from '../TrackContextMenu';
 import { TableHeader } from '@features/split-editor/playlist/ui/TableHeader';
@@ -19,6 +22,7 @@ import { lastfmDtoToTrackPayload } from '@features/split-editor/browse/hooks/use
 import { LASTFM_PANEL_ID } from './LastfmBrowseTab';
 import type { LastfmTrack, IndexedTrackDTO } from '@features/split-editor/browse/hooks/useLastfmTracks';
 import type { TrackPayload } from '@features/dnd/model/types';
+import type { ImportNotice } from '@/lib/importers/types';
 import type { Track } from '@/lib/music-provider/types';
 
 interface LastfmBrowseListProps {
@@ -57,21 +61,33 @@ interface LastfmBrowseListProps {
   };
   closeContextMenu: () => void;
   scrollRef: React.RefObject<HTMLDivElement | null>;
+  /** Virtual panel ID for DnD and context menus (default: Last.fm panel) */
+  panelId?: string;
+  /** Service name shown in empty states (default: 'Last.fm') */
+  serviceLabel?: string;
+  /** Notice for an empty response, e.g. statistics not calculated yet */
+  notice?: ImportNotice | undefined;
+  /** Whether loading a further page failed (loaded rows stay visible) */
+  isFetchNextPageError?: boolean;
+  /** Retries the failed next-page request */
+  onRetryNextPage?: () => void;
 }
 
-type ListViewState = 'loading' | 'error' | 'missing-username' | 'empty-results' | 'ready';
+type ListViewState = 'loading' | 'error' | 'missing-username' | 'stats-pending' | 'empty-results' | 'ready';
 
-function resolveListViewState(params: {
+export function resolveListViewState(params: {
   isLoading: boolean;
   debouncedUsername: string;
   isError: boolean;
   allTracksLength: number;
+  notice?: ImportNotice | undefined;
 }): ListViewState {
   if (params.isLoading && params.debouncedUsername) {
     return 'loading';
   }
 
-  if (params.isError) {
+  // A failed next page keeps the loaded rows; only an empty list shows the error state.
+  if (params.isError && params.allTracksLength === 0) {
     return 'error';
   }
 
@@ -80,7 +96,7 @@ function resolveListViewState(params: {
   }
 
   if (params.allTracksLength === 0) {
-    return 'empty-results';
+    return params.notice === 'stats-pending' ? 'stats-pending' : 'empty-results';
   }
 
   return 'ready';
@@ -90,6 +106,7 @@ function renderListViewState(params: {
   state: ListViewState;
   debouncedUsername: string;
   error: unknown;
+  serviceLabel: string;
 }): React.ReactNode {
   switch (params.state) {
     case 'loading':
@@ -111,8 +128,15 @@ function renderListViewState(params: {
       return (
         <div className="flex flex-col items-center justify-center h-32 text-sm text-muted-foreground px-4 text-center">
           <Radio className="h-8 w-8 mb-2 opacity-50" />
-          <p>Enter a Last.fm username</p>
+          <p>Enter a {params.serviceLabel} username</p>
           <p className="text-xs mt-1">to browse their listening history</p>
+        </div>
+      );
+    case 'stats-pending':
+      return (
+        <div className="flex flex-col items-center justify-center h-32 text-sm text-muted-foreground px-4 text-center">
+          <p>{params.serviceLabel} hasn&apos;t calculated statistics for this period yet.</p>
+          <p className="text-xs mt-1">Try another period or check back later.</p>
         </div>
       );
     case 'empty-results':
@@ -124,6 +148,26 @@ function renderListViewState(params: {
     default:
       return null;
   }
+}
+
+/** Inline row shown when loading a further page failed; loaded rows stay visible. */
+function NextPageErrorRow({ visible, onRetry }: { visible: boolean; onRetry?: (() => void) | undefined }) {
+  if (!visible) return null;
+  return (
+    <div className="flex items-center justify-center gap-2 py-3 text-xs text-muted-foreground" role="status">
+      <span>Couldn&apos;t load more</span>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex items-center gap-1 text-foreground underline-offset-2 hover:underline"
+        >
+          <RotateCcw className="h-3 w-3" />
+          Retry
+        </button>
+      )}
+    </div>
+  );
 }
 
 function makeLastfmCompositeKey(dto: IndexedTrackDTO): string {
@@ -169,6 +213,7 @@ function renderVirtualRow(params: {
   getCompareColorForTrack: (trackUri: string) => string | undefined;
   selectedTracks: Track[];
   selectedTrackPayloads: TrackPayload[];
+  panelId: string;
 }): React.ReactNode {
   const track = params.allTracks[params.virtualRow.index];
   if (!track) {
@@ -177,7 +222,7 @@ function renderVirtualRow(params: {
 
   const dto = track._lastfmDto;
   const key = makeLastfmCompositeKey(dto);
-  const compositeId = makeCompositeId(LASTFM_PANEL_ID, key, dto.globalIndex);
+  const compositeId = makeCompositeId(params.panelId, key, dto.globalIndex);
   const isSelected = params.lastfmSelection.includes(params.virtualRow.index);
   const liked = track.id ? params.isLiked(track.id) : false;
   const trackPayload = lastfmDtoToTrackPayload(dto);
@@ -221,7 +266,7 @@ function renderVirtualRow(params: {
         locked={false}
         onSelect={params.handleSelect}
         onClick={params.handleClick}
-        panelId={LASTFM_PANEL_ID}
+        panelId={params.panelId}
         dndMode="copy"
         isDragSourceSelected={false}
         showLikedColumn={true}
@@ -270,6 +315,11 @@ export function LastfmBrowseList({
   contextMenu,
   closeContextMenu,
   scrollRef,
+  panelId = LASTFM_PANEL_ID,
+  serviceLabel = 'Last.fm',
+  notice,
+  isFetchNextPageError = false,
+  onRetryNextPage,
 }: LastfmBrowseListProps) {
   const rowHeight = isCompact ? TRACK_ROW_HEIGHT_COMPACT : TRACK_ROW_HEIGHT;
   const deferredCount = useDeferredValue(allTracks.length);
@@ -297,12 +347,13 @@ export function LastfmBrowseList({
     }
   }, [isCompact]);
 
-  const shouldShowContextMenu = contextMenu.isOpen && contextMenu.panelId === LASTFM_PANEL_ID;
+  const shouldShowContextMenu = contextMenu.isOpen && contextMenu.panelId === panelId;
   const viewState = resolveListViewState({
     isLoading,
     debouncedUsername,
     isError,
     allTracksLength: allTracks.length,
+    notice,
   });
 
   if (viewState !== 'ready') {
@@ -310,6 +361,7 @@ export function LastfmBrowseList({
       state: viewState,
       debouncedUsername,
       error,
+      serviceLabel,
     });
   }
 
@@ -353,6 +405,7 @@ export function LastfmBrowseList({
                 getCompareColorForTrack,
                 selectedTracks,
                 selectedTrackPayloads,
+                panelId,
               });
             })}
           </div>
@@ -363,6 +416,11 @@ export function LastfmBrowseList({
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
         )}
+
+        <NextPageErrorRow
+          visible={isFetchNextPageError && !isFetchingNextPage}
+          onRetry={onRetryNextPage}
+        />
       </SortableContext>
 
       {shouldShowContextMenu && contextMenu.track && (

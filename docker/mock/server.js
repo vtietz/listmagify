@@ -345,6 +345,74 @@ app.delete('/v1/playlists/:id/items', (req, res) => {
   });
 });
 
+/**
+ * Parses a Spotify search query into field filters and free text.
+ * Supports `track:`, `artist:`, `album:` and `isrc:` filters (values may contain spaces).
+ */
+function parseSearchQuery(rawQuery) {
+  const query = String(rawQuery || '');
+  const filters = {};
+  const fieldPattern = /(track|artist|album|isrc):/gi;
+  const matches = [...query.matchAll(fieldPattern)];
+  const freeText = matches.length > 0 ? query.slice(0, matches[0].index) : query;
+
+  matches.forEach((match, i) => {
+    const start = match.index + match[0].length;
+    const end = i + 1 < matches.length ? matches[i + 1].index : query.length;
+    filters[match[1].toLowerCase()] = query.slice(start, end).replace(/"/g, '').trim().toLowerCase();
+  });
+
+  return { filters, terms: freeText.toLowerCase().split(/\s+/).filter(Boolean) };
+}
+
+function searchCatalogTracks(rawQuery) {
+  const { filters, terms } = parseSearchQuery(rawQuery);
+  if (filters.isrc) {
+    return [];
+  }
+
+  const seen = new Set();
+  const catalog = [
+    ...loadPlaylistTracksById('test-playlist-1'),
+    ...loadPlaylistTracksById('test-playlist-2'),
+  ]
+    .map((item) => item?.track)
+    .filter((track) => track && !seen.has(track.uri) && seen.add(track.uri));
+
+  return catalog.filter((track) => {
+    const name = String(track.name || '').toLowerCase();
+    const artists = (track.artists || []).map((artist) => String(artist.name || '').toLowerCase()).join(' ');
+    const album = String(track.album?.name || '').toLowerCase();
+    if (filters.track && !name.includes(filters.track)) return false;
+    if (filters.artist && !artists.includes(filters.artist)) return false;
+    if (filters.album && !album.includes(filters.album)) return false;
+    const haystack = `${name} ${artists} ${album}`;
+    return terms.every((term) => haystack.includes(term));
+  });
+}
+
+// GET /v1/search - Track search over the fixture catalog (other types return empty results)
+app.get('/v1/search', (req, res) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 50);
+  const offset = Math.max(parseInt(req.query.offset) || 0, 0);
+  const types = String(req.query.type || 'track').split(',');
+  const emptyPage = { items: [], limit, offset, total: 0, next: null, previous: null };
+  const body = {};
+
+  if (types.includes('track')) {
+    const matches = searchCatalogTracks(req.query.q);
+    body.tracks = { ...emptyPage, items: matches.slice(offset, offset + limit), total: matches.length };
+  }
+  if (types.includes('artist')) {
+    body.artists = emptyPage;
+  }
+  if (types.includes('album')) {
+    body.albums = emptyPage;
+  }
+
+  res.json(body);
+});
+
 // Health check
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', service: 'spotify-mock' });

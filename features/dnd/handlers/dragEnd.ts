@@ -36,6 +36,8 @@ import {
 
 /** Virtual panel ID for Last.fm browse (used to detect LastFM drops) */
 const LASTFM_PANEL_ID = 'lastfm-panel';
+/** Virtual panel ID for ListenBrainz browse (keep in sync with ListenBrainzBrowseTab) */
+const LISTENBRAINZ_PANEL_ID = 'listenbrainz-panel';
 
 /**
  * Context required for drag end handling
@@ -258,6 +260,9 @@ function handleBrowseTrackSourceDrop(
   // Clear LastFM selection after drop if the source was the LastFM panel
   if (sourceData.panelId === LASTFM_PANEL_ID) {
     useBrowsePanelStore.getState().clearLastfmSelection();
+  }
+  if (sourceData.panelId === LISTENBRAINZ_PANEL_ID) {
+    useBrowsePanelStore.getState().clearListenbrainzSelection();
   }
 }
 
