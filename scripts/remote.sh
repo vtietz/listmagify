@@ -66,8 +66,16 @@ done
 [[ $# -gt 0 && -n "$1" && "$1" != -* ]] || fail "A remote program is required after --."
 [[ "$write" == "$confirmed" ]] || fail "Changes require both --write and --confirm-write after human approval."
 
+# Single-quote one argument for a POSIX remote shell. A loop rather than
+# ${var//\'/...} because bash 3.2 (macOS /bin/bash) keeps the backslashes in
+# that replacement, producing broken quoting.
 quote_remote() {
-  printf "'%s'" "${1//\'/\'\\\'\'}"
+  local rest=$1 quoted=
+  while [[ "$rest" == *"'"* ]]; do
+    quoted+="${rest%%"'"*}'\\''"
+    rest=${rest#*"'"}
+  done
+  printf "'%s'" "$quoted$rest"
 }
 
 remote_command=
