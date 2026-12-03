@@ -63,6 +63,33 @@ export class MissingByokCredentialsError extends Error {
   }
 }
 
+/**
+ * Decides whether a failed refresh can never succeed by retrying (RFC 6749 §5.2):
+ * - `invalid_grant`: the refresh token was revoked, expired, or already used.
+ * - `invalid_client` with BYOK credentials: the user's own app credentials were
+ *   rotated, deleted, or don't match the token. Only the user can fix that.
+ *
+ * `invalid_client` with the shared server credentials is a deployment
+ * configuration problem, not a problem with the user's grant. It stays
+ * transient so tokens recover once the configuration is fixed.
+ */
+export function isPermanentRefreshError(error: unknown, token: ProviderJwtToken): boolean {
+  if (error === 'invalid_grant') return true;
+  return error === 'invalid_client' && credentialSource(token) === 'byok';
+}
+
+function logServerClientRejected(providerLabel: string, error: unknown): void {
+  if (error === 'invalid_client') {
+    console.error(
+      `[auth] ${providerLabel} rejected the server client credentials (invalid_client); check the configured client ID/secret. Token kept for retry.`,
+    );
+  }
+}
+
+function credentialSource(token: ProviderJwtToken): 'byok' | 'server' {
+  return token.isByok || token.byok?.clientId ? 'byok' : 'server';
+}
+
 function nonEmpty(value: string | undefined | null): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
@@ -150,11 +177,15 @@ export async function refreshSpotifyAccessToken(token: ProviderJwtToken): Promis
     const data = await res.json();
 
     if (!res.ok) {
-      // Permanent failure: refresh token is revoked or otherwise invalid
-      if (data.error === 'invalid_grant') {
-        console.debug(`[auth] Refresh token permanently invalid: ${data.error_description ?? 'invalid_grant'}`);
+      // Permanent failure: refresh token revoked, or client rejected for it
+      if (isPermanentRefreshError(data.error, token)) {
+        console.warn(
+          `[auth] Spotify refresh permanently failed (${data.error}, ${credentialSource(token)} credentials); re-authentication required`,
+        );
         return { ...token, error: TOKEN_REFRESH_ERROR };
       }
+
+      logServerClientRejected('Spotify', data.error);
 
       // Transient failure: server error, rate limit, etc. — don't set error so
       // the next JWT callback will retry the refresh automatically.
@@ -229,11 +260,15 @@ export async function refreshTidalAccessToken(token: ProviderJwtToken): Promise<
     const data = await response.json();
 
     if (!response.ok) {
-      // Permanent failure: refresh token invalid
-      if (data.error === 'invalid_grant') {
-        console.debug(`[auth] TIDAL refresh token permanently invalid: ${data.error_description ?? 'invalid_grant'}`);
+      // Permanent failure: refresh token revoked, or client rejected for it
+      if (isPermanentRefreshError(data.error, token)) {
+        console.warn(
+          `[auth] TIDAL refresh permanently failed (${data.error}, ${credentialSource(token)} credentials); re-authentication required`,
+        );
         return { ...token, error: TOKEN_REFRESH_ERROR };
       }
+
+      logServerClientRejected('TIDAL', data.error);
 
       // Transient failure — return token unchanged so next callback retries
       console.warn(
@@ -310,7 +345,7 @@ export async function refreshProviderTokenIfNeeded(
     // Provider functions return an error token for permanent failures,
     // or the unchanged token for transient failures (no error flag).
     if (refreshedToken.error === TOKEN_REFRESH_ERROR) {
-      recordPermanentFailure(providerId, userId, 'invalid_grant');
+      recordPermanentFailure(providerId, userId, 'permanent_refresh_error');
       providerErrors[providerId] = TOKEN_REFRESH_ERROR;
     } else {
       providerErrors[providerId] = undefined;

@@ -225,7 +225,7 @@ describe('refreshSingleToken behavior', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(markTokenStatus).toHaveBeenCalledWith('user-1', 'spotify', 'needs_reauth');
-    expect(recordPermanentFailure).toHaveBeenCalledWith('spotify', 'user-1', 'invalid_grant');
+    expect(recordPermanentFailure).toHaveBeenCalledWith('spotify', 'user-1', 'permanent_refresh_error');
     expect(persistProviderTokens).not.toHaveBeenCalled();
   });
 

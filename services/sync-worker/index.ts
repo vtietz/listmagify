@@ -13,6 +13,7 @@ import { startScheduler, stopScheduler } from '@/lib/sync/scheduler';
 import { startTokenKeepaliveLoop, stopTokenKeepaliveLoop } from '@/lib/auth/tokenKeepalive';
 import { startPreviewWorkerLoop, stopPreviewWorkerLoop } from '@/lib/sync/previewWorker';
 import { warnIfTokenEncryptionMissing } from '@/lib/auth/tokenEncryption';
+import { startHeartbeat, stopHeartbeat } from './heartbeat';
 
 function main(): void {
   warnIfTokenEncryptionMissing('sync-worker');
@@ -44,6 +45,7 @@ function main(): void {
     process.exit(0);
   }
 
+  startHeartbeat();
   console.debug('[sync-worker] running');
 }
 
@@ -52,6 +54,7 @@ function shutdown(): void {
   stopScheduler();
   stopTokenKeepaliveLoop();
   stopPreviewWorkerLoop();
+  stopHeartbeat();
 
   // Give in-flight operations a grace period, then exit
   setTimeout(() => {

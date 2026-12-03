@@ -178,3 +178,55 @@ describe('refreshProviderTokens circuit breaker scoping', () => {
     expect(bobErrors.spotify).toBeUndefined();
   });
 });
+
+describe('refresh error classification', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const serverToken: ProviderJwtToken = {
+    accessToken: 'access',
+    refreshToken: 'refresh',
+    accessTokenExpires: Date.now() - 1_000,
+  };
+
+  function mockTokenError(status: number, error: string) {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error }), { status })));
+  }
+
+  it.each([
+    ['spotify', refreshSpotifyAccessToken],
+    ['tidal', refreshTidalAccessToken],
+  ] as const)('%s keeps invalid_client transient for server credentials', async (_provider, refresh) => {
+    mockTokenError(400, 'invalid_client');
+    const result = await refresh({ ...serverToken });
+    expect(result.error).toBeUndefined();
+    expect(result.accessToken).toBe('access');
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['spotify', refreshSpotifyAccessToken],
+    ['tidal', refreshTidalAccessToken],
+  ] as const)('%s treats invalid_client as permanent for BYOK credentials', async (_provider, refresh) => {
+    mockTokenError(400, 'invalid_client');
+    const result = await refresh({ ...byokToken });
+    expect(result.error).toBe(TOKEN_REFRESH_ERROR);
+  });
+
+  it.each([
+    ['spotify', refreshSpotifyAccessToken],
+    ['tidal', refreshTidalAccessToken],
+  ] as const)('%s keeps server errors transient', async (_provider, refresh) => {
+    mockTokenError(503, 'server_error');
+    const result = await refresh({ ...byokToken });
+    expect(result.error).toBeUndefined();
+    expect(result.accessToken).toBe('access');
+  });
+});

@@ -93,7 +93,7 @@ async function refreshSingleToken(token: StoredProviderToken): Promise<number | 
 
   // Permanent auth failure
   if (refreshed.error === TOKEN_REFRESH_ERROR) {
-    recordPermanentFailure(token.provider, token.userId, 'invalid_grant');
+    recordPermanentFailure(token.provider, token.userId, 'permanent_refresh_error');
     console.warn(`[token-keepalive] permanent auth error for ${token.provider}, marking needs_reauth`);
     markTokenStatus(token.userId, token.provider, 'needs_reauth');
     return null;
