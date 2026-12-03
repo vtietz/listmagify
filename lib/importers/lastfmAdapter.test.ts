@@ -12,7 +12,11 @@ import {
   fetchWeeklyChart,
   fetchLastfmTracks,
   __lastfmTestUtils,
+  _resetLastfmProSuspension,
+  LastfmApiError,
+  LASTFM_ERROR_PRO_REQUIRED,
 } from '@/lib/importers/lastfm';
+import { mapLastfmError, LASTFM_PRO_REQUIRED_MESSAGE } from '@/lib/services/lastfmService';
 
 // Mock environment variables
 const originalEnv = { ...process.env };
@@ -392,6 +396,55 @@ describe('lastfm adapter', () => {
 
       await expect(fetchRecentTracks({ username: 'nonexistent' })).rejects.toThrow(
         'Last.fm API error: User not found'
+      );
+    });
+  });
+
+  describe('Pro-required error 33', () => {
+    const proRequired = {
+      error: 33,
+      message: 'Pro Required - The owner of this API key must have an active Pro subscription to call this method',
+    };
+
+    function mockResponse(status: number) {
+      const response = {
+        ok: status >= 200 && status < 300,
+        status,
+        headers: new Headers(),
+        json: () => Promise.resolve(proRequired),
+        text: () => Promise.resolve(JSON.stringify(proRequired)),
+      };
+      global.fetch = vi.fn().mockResolvedValue({ ...response, clone: () => response });
+    }
+
+    beforeEach(() => {
+      process.env.LASTFM_API_KEY = 'test-api-key';
+      process.env.LASTFM_IMPORT_ENABLED = 'true';
+      _resetLastfmProSuspension();
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      _resetLastfmProSuspension();
+      vi.restoreAllMocks();
+    });
+
+    it.each([403, 200])('marks Last.fm unavailable after error 33 with HTTP %i', async (status) => {
+      mockResponse(status);
+      expect(isLastfmAvailable()).toBe(true);
+
+      const error = await fetchRecentTracks({ username: 'someone' }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(LastfmApiError);
+      expect((error as LastfmApiError).lastfmCode).toBe(LASTFM_ERROR_PRO_REQUIRED);
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(isLastfmAvailable()).toBe(false);
+    });
+
+    it('maps error 33 to a non-retryable feature-disabled error', () => {
+      const error = new LastfmApiError('Last.fm API error: Pro Required', LASTFM_ERROR_PRO_REQUIRED, 403);
+      expect(() => mapLastfmError(error)).toThrow(
+        expect.objectContaining({ status: 503, message: LASTFM_PRO_REQUIRED_MESSAGE }),
       );
     });
   });

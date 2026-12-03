@@ -11,6 +11,10 @@ function toMappedLastfmResponse(error: unknown): NextResponse {
   try {
     mapLastfmError(error);
   } catch (mapped) {
+    if (isAppRouteError(mapped) && mapped.status === 503) {
+      return NextResponse.json({ error: mapped.message, enabled: false, retryable: false }, { status: 503 });
+    }
+
     if (isAppRouteError(mapped) && PASS_THROUGH_STATUSES.has(mapped.status)) {
       return NextResponse.json(
         { error: mapped.message, retryable: mapped.status === 429 },
@@ -37,7 +41,7 @@ export function lastfmErrorResponse(error: unknown, request: NextRequest): NextR
   }
 
   if (isAppRouteError(error) && error.status === 503) {
-    return NextResponse.json({ error: 'Last.fm import is not enabled', enabled: false }, { status: 503 });
+    return NextResponse.json({ error: error.message, enabled: false, retryable: false }, { status: 503 });
   }
 
   if (isAppRouteError(error) && error.status === 400) {

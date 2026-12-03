@@ -91,9 +91,42 @@ export function getLastfmConfig() {
 /**
  * Check if Last.fm import is available
  */
-export function isLastfmAvailable(): boolean {
+/** Enabled and keyed in the environment, regardless of a Pro-required suspension. */
+export function isLastfmConfigured(): boolean {
   const config = getLastfmConfig();
   return config.enabled && config.apiKey.length > 0;
+}
+
+export function isLastfmAvailable(): boolean {
+  return isLastfmConfigured() && !isLastfmProSuspended();
+}
+
+/**
+ * Since 1 Dec 2026, Last.fm rejects read methods (error 33) unless the API key
+ * owner has an active Pro subscription. Once seen, report Last.fm as
+ * unavailable for a while instead of sending requests that are bound to fail,
+ * then probe again in case the subscription was added.
+ */
+const PRO_REQUIRED_SUSPEND_MS = 60 * 60 * 1000;
+let proRequiredUntil = 0;
+
+function isLastfmProSuspended(now = Date.now()): boolean {
+  return now < proRequiredUntil;
+}
+
+function suspendForProRequired(now = Date.now()): void {
+  if (!isLastfmProSuspended(now)) {
+    console.warn(
+      `[lastfm] API key owner needs a Last.fm Pro subscription (error ${LASTFM_ERROR_PRO_REQUIRED}); `
+      + `disabling Last.fm for ${PRO_REQUIRED_SUSPEND_MS / 60_000} minutes`,
+    );
+  }
+  proRequiredUntil = now + PRO_REQUIRED_SUSPEND_MS;
+}
+
+/** Test helper: clear the Pro-required suspension. */
+export function _resetLastfmProSuspension(): void {
+  proRequiredUntil = 0;
 }
 
 /**
@@ -214,6 +247,8 @@ function buildUrl(method: string, params: Record<string, string | number | undef
 /** Last.fm error codes we handle explicitly (https://www.last.fm/api/errorcodes). */
 export const LASTFM_ERROR_INVALID_PARAMETERS = 6; // also returned for unknown users
 export const LASTFM_ERROR_RATE_LIMIT = 29;
+/** API key owner lacks a Pro subscription (read methods since 1 Dec 2026). */
+export const LASTFM_ERROR_PRO_REQUIRED = 33;
 
 /** Error returned by the Last.fm API, with its numeric error code when available. */
 export class LastfmApiError extends Error {
@@ -225,6 +260,14 @@ export class LastfmApiError extends Error {
     super(message);
     this.name = 'LastfmApiError';
   }
+}
+
+function toLastfmApiError(message: string, code: unknown, httpStatus: number): LastfmApiError {
+  const lastfmCode = typeof code === 'number' ? code : undefined;
+  if (lastfmCode === LASTFM_ERROR_PRO_REQUIRED) {
+    suspendForProRequired();
+  }
+  return new LastfmApiError(message, lastfmCode, httpStatus);
 }
 
 function parseLastfmErrorBody(text: string): { message?: string; error?: number } {
@@ -253,23 +296,19 @@ async function lastfmRequest<T>(method: string, params: Record<string, string | 
   if (!response.ok) {
     const errorText = await response.text().catch(() => 'Unknown error');
     const body = parseLastfmErrorBody(errorText);
-    throw new LastfmApiError(
+    throw toLastfmApiError(
       `Last.fm API error: ${body.message ?? `${response.status} ${errorText}`}`,
-      typeof body.error === 'number' ? body.error : undefined,
+      body.error,
       response.status,
     );
   }
   
   const data = await response.json();
   
-  // Check for Last.fm error response
+  // Check for Last.fm error response (may arrive with HTTP 200)
   if (data.error) {
     const errorMsg = data.message || `Error code ${data.error}`;
-    throw new LastfmApiError(
-      `Last.fm API error: ${errorMsg}`,
-      typeof data.error === 'number' ? data.error : undefined,
-      response.status,
-    );
+    throw toLastfmApiError(`Last.fm API error: ${errorMsg}`, data.error, response.status);
   }
   
   return data as T;

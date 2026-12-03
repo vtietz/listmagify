@@ -6,8 +6,10 @@ import {
   fetchTopTracks,
   fetchWeeklyChart,
   isLastfmAvailable,
+  isLastfmConfigured,
   LastfmApiError,
   LASTFM_ERROR_INVALID_PARAMETERS,
+  LASTFM_ERROR_PRO_REQUIRED,
   LASTFM_ERROR_RATE_LIMIT,
 } from '@/lib/importers/lastfm';
 import type {
@@ -24,7 +26,9 @@ const periodSchema = z.enum(['overall', '7day', '1month', '3month', '6month', '1
 
 export function assertLastfmAvailable(): void {
   if (!isLastfmAvailable()) {
-    throw routeErrors.featureDisabled('Last.fm import is not enabled');
+    throw routeErrors.featureDisabled(
+      isLastfmConfigured() ? LASTFM_PRO_REQUIRED_MESSAGE : 'Last.fm import is not enabled',
+    );
   }
 }
 
@@ -107,8 +111,18 @@ function isLastfmRateLimit(error: unknown, message: string): boolean {
   return message.includes('Rate limit') || message.includes('error 29');
 }
 
+export const LASTFM_PRO_REQUIRED_MESSAGE =
+  'Last.fm is currently unavailable: Last.fm now requires a paid Pro subscription for API access.';
+
+function isLastfmProRequired(error: unknown): boolean {
+  return error instanceof LastfmApiError && error.lastfmCode === LASTFM_ERROR_PRO_REQUIRED;
+}
+
 export function mapLastfmError(error: unknown): never {
   const message = error instanceof Error ? error.message : 'Internal server error';
+  if (isLastfmProRequired(error)) {
+    throw routeErrors.featureDisabled(LASTFM_PRO_REQUIRED_MESSAGE);
+  }
   if (isLastfmUserNotFound(error)) {
     throw routeErrors.notFound('Last.fm user not found. Check the username spelling.');
   }
