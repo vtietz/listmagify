@@ -305,10 +305,24 @@ function addPanelNavItems(items: NavItem[], params: PanelToolbarNavItemsParams):
   addClosePanelNavItem(items, params);
 }
 
+/**
+ * On phones the toolbar is too narrow to show action icons next to the
+ * provider and playlist selectors, so everything goes into the overflow menu
+ * except items that signal a pending state the user should notice.
+ */
+const PHONE_INLINE_ITEM_IDS = new Set(['clear-markers']);
+
+function moveToMenuOnPhone(items: NavItem[], isPhone: boolean): NavItem[] {
+  if (!isPhone) {
+    return items;
+  }
+  return items.map((item) => (PHONE_INLINE_ITEM_IDS.has(item.id) ? item : { ...item, menuOnly: true }));
+}
+
 export function buildPanelToolbarNavItems(params: PanelToolbarNavItemsParams): NavItem[] {
   const items: NavItem[] = [];
   addPlaylistNavItems(items, params);
   addTrackNavItems(items, params);
   addPanelNavItems(items, params);
-  return items;
+  return moveToMenuOnPhone(items, params.isPhone);
 }

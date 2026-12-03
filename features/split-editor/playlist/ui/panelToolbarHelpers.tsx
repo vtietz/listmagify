@@ -1,9 +1,8 @@
 'use client';
 
-import { useState, useEffect, ChangeEvent, useCallback, useMemo } from 'react';
-import { Search, ListChecks } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Search, ListChecks, X } from 'lucide-react';
 import { PlaylistSelector } from '@/components/split-editor/playlist/PlaylistSelector';
-import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { PlaylistDialog } from '@/components/playlist/PlaylistDialog';
 import { AdaptiveNav, type NavItem } from '@/components/ui/adaptive-nav';
@@ -16,6 +15,7 @@ import { isLikedSongsPlaylist } from '@features/playlists/hooks/useLikedVirtualP
 import { cn } from '@/lib/utils';
 import type { SortKey, SortDirection } from '@features/split-editor/playlist/hooks/usePlaylistSort';
 import type { MusicProviderId } from '@/lib/music-provider/types';
+import { ToolbarSearchInput } from './ToolbarSearchInput';
 
 const ULTRA_COMPACT_BREAKPOINT = 280;
 const MIN_SPLIT_WIDTH = ULTRA_COMPACT_BREAKPOINT;
@@ -220,31 +220,6 @@ export function usePlaylistEditState({
   };
 }
 
-function ToolbarSearchInput({
-  localSearch,
-  handleSearchChange,
-  isPhone,
-  compact,
-}: {
-  localSearch: string;
-  handleSearchChange: (value: string) => void;
-  isPhone: boolean;
-  compact: boolean;
-}) {
-  return (
-    <div className={compact ? 'relative' : 'relative flex-[0.8] min-w-0 basis-0'}>
-      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-      <Input
-        type="text"
-        placeholder="Search..."
-        value={localSearch}
-        onChange={(e: ChangeEvent<HTMLInputElement>) => handleSearchChange(e.target.value)}
-        className={compact ? 'pl-9 h-8 text-sm' : cn('pl-9 h-9 text-sm', isPhone && 'h-8')}
-      />
-    </div>
-  );
-}
-
 export function useUltraCompactHeader({
   isUltraCompact,
   playlistId,
@@ -259,7 +234,7 @@ export function useUltraCompactHeader({
   isPhone: boolean;
 }) {
   return useMemo(() => {
-    if (!isUltraCompact || !playlistId) {
+    if (!isUltraCompact || !playlistId || isPhone) {
       return undefined;
     }
 
@@ -289,6 +264,11 @@ export function useToolbarNavItems({
     const items = buildToolbarItems({ playlistId, ...args });
 
     if (!playlistId || !onOpenSelectionMenu) {
+      return items;
+    }
+
+    // On phones an idle selection button only steals room from the playlist name.
+    if (args.isPhone && selectionCount === 0) {
       return items;
     }
 
@@ -338,6 +318,61 @@ export function PanelToolbarContent({
     tidal: authSummary.tidal.code === 'ok' ? 'connected' : 'disconnected',
   } satisfies Record<MusicProviderId, 'connected' | 'disconnected'>), [authSummary.spotify.code, authSummary.tidal.code]);
   const isProviderConnected = statusMap[providerId] === 'connected';
+  const [isPhoneSearchOpen, setIsPhoneSearchOpen] = useState(false);
+
+  if (isPhone) {
+    return (
+      <div ref={toolbarRef} className="flex items-center gap-1 border-b border-border bg-card relative z-50 pr-1">
+        {isPhoneSearchOpen && playlistId ? (
+          <PhoneSearchRow
+            localSearch={localSearch}
+            handleSearchChange={handleSearchChange}
+            onClose={() => {
+              handleSearchChange('');
+              setIsPhoneSearchOpen(false);
+            }}
+          />
+        ) : (
+          <>
+            <div className="flex-1 min-w-0 flex items-center gap-1">
+              <ProviderStatusDropdown
+                context="panel"
+                currentProviderId={providerId}
+                providers={availableProviders}
+                statusMap={statusMap}
+                hideWhenSingleConnected={true}
+                playingProviderInPanel={isPlayingPanel ? providerId : null}
+                onProviderChange={onProviderChange}
+                data-testid="panel-provider-status-dropdown"
+              />
+              <div className="flex-1 min-w-0">
+                <PlaylistSelector
+                  providerId={providerId}
+                  selectedPlaylistId={playlistId}
+                  selectedPlaylistName={displayPlaylistName}
+                  onSelectPlaylist={onLoadPlaylist}
+                  disabled={!isProviderConnected}
+                />
+              </div>
+            </div>
+            {playlistId && (
+              <PhoneSearchButton
+                isSearchActive={localSearch.length > 0}
+                onOpen={() => setIsPhoneSearchOpen(true)}
+              />
+            )}
+            <AdaptiveNav
+              items={navItems}
+              displayMode="icon-only"
+              layoutMode="horizontal"
+              className="flex-none"
+            />
+          </>
+        )}
+        {editDialog}
+      </div>
+    );
+  }
 
   return (
     <div ref={toolbarRef} className="flex items-center gap-1 border-b border-border bg-card relative z-50">
@@ -383,6 +418,56 @@ export function PanelToolbarContent({
       </div>
       {editDialog}
     </div>
+  );
+}
+
+function PhoneSearchButton({ isSearchActive, onOpen }: { isSearchActive: boolean; onOpen: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={onOpen}
+      className={cn('h-7 px-1.5 shrink-0', isSearchActive && 'text-orange-500 hover:text-orange-500')}
+      title={isSearchActive ? 'Search (filter active)' : 'Search'}
+      aria-label="Search tracks"
+      data-testid="panel-phone-search-toggle"
+    >
+      <Search className="h-4 w-4" />
+    </Button>
+  );
+}
+
+function PhoneSearchRow({
+  localSearch,
+  handleSearchChange,
+  onClose,
+}: {
+  localSearch: string;
+  handleSearchChange: (value: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      <ToolbarSearchInput
+        localSearch={localSearch}
+        handleSearchChange={handleSearchChange}
+        isPhone={true}
+        compact={false}
+        fill={true}
+        autoFocus={true}
+      />
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={onClose}
+        className="h-7 px-1.5 shrink-0"
+        title="Clear and close search"
+        aria-label="Close search"
+        data-testid="panel-phone-search-close"
+      >
+        <X className="h-4 w-4" />
+      </Button>
+    </>
   );
 }
 
