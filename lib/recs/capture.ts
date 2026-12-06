@@ -96,6 +96,29 @@ function updateCanonicalEdgesFromPlaylist(
   });
 }
 
+function toAlbumColumns(album: Track['album']): Array<string | null> {
+  if (!album) return [null, null, null, null];
+  return [album.id ?? null, album.name ?? null, album.releaseDate ?? null, album.releaseDatePrecision ?? null];
+}
+
+/** Column values for the tracks upsert, in statement order. */
+function toTrackRow(track: Track, now: number): Array<string | number | null> {
+  const artistIds = track.artistObjects?.map(a => a.id).filter(Boolean) ?? [];
+  const artistNames = track.artistObjects?.map(a => a.name).filter(Boolean).join(', ')
+    || track.artists.join(', ');
+  return [
+    track.id ?? null,
+    track.uri,
+    track.name,
+    artistNames,
+    JSON.stringify(artistIds),
+    ...toAlbumColumns(track.album),
+    track.popularity ?? null,
+    track.durationMs,
+    now,
+  ];
+}
+
 /**
  * Capture a snapshot of a playlist's current track order.
  * This stores the tracks and their positions, then updates edge weights.
@@ -119,14 +142,21 @@ export function captureSnapshot(input: PlaylistSnapshotInput): number {
   return withTransaction((db) => {
     // Upsert track metadata only (no snapshot storage to save space)
     const upsertTrack = db.prepare(`
-      INSERT INTO tracks (track_id, uri, name, artist, artist_ids, album_id, popularity, duration_ms, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO tracks (
+        track_id, uri, name, artist, artist_ids, album_id,
+        album_name, album_release_date, album_release_date_precision,
+        popularity, duration_ms, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(track_id) DO UPDATE SET
         uri = excluded.uri,
         name = excluded.name,
         artist = excluded.artist,
         artist_ids = excluded.artist_ids,
         album_id = excluded.album_id,
+        album_name = excluded.album_name,
+        album_release_date = excluded.album_release_date,
+        album_release_date_precision = excluded.album_release_date_precision,
         popularity = COALESCE(excluded.popularity, tracks.popularity),
         duration_ms = excluded.duration_ms,
         updated_at = excluded.updated_at
@@ -136,20 +166,7 @@ export function captureSnapshot(input: PlaylistSnapshotInput): number {
     for (const track of tracks) {
       if (!track.id) continue; // Skip local files
       
-      const artistIds = track.artistObjects?.map(a => a.id).filter(Boolean) ?? [];
-      const artistNames = track.artistObjects?.map(a => a.name).filter(Boolean).join(', ') ?? '';
-      
-      upsertTrack.run(
-        track.id,
-        track.uri,
-        track.name,
-        artistNames,
-        JSON.stringify(artistIds),
-        track.album?.id ?? null,
-        track.popularity ?? null,
-        track.durationMs,
-        now
-      );
+      upsertTrack.run(...toTrackRow(track, now));
       capturedCount++;
     }
     

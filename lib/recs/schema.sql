@@ -15,6 +15,9 @@ CREATE TABLE IF NOT EXISTS tracks (
   artist TEXT, -- Combined artist names
   artist_ids TEXT, -- JSON array of artist IDs
   album_id TEXT,
+  album_name TEXT,
+  album_release_date TEXT,
+  album_release_date_precision TEXT,
   genres TEXT, -- JSON array of genres (from artist data)
   popularity INTEGER, -- 0-100
   duration_ms INTEGER,

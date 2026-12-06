@@ -444,9 +444,10 @@ CONTACT_EMAIL=your@email.com  # Required for error reports
 Listmagify includes a graph-based recommendation system that learns from your playlist organization. When enabled:
 
 - **Local Learning**: Builds a track relationship graph from your playlist patterns
-- **No External Data**: All processing happens locally, no data sent externally
+- **Local Graph**: Graph scoring stays local; track metadata and same-artist discovery use the selected music provider
 - **Two Signals**: Combines sequential adjacency and co-occurrence patterns
 - **Context-Aware**: Remembers dismissed recommendations per playlist
+- **Same-Artist Fallback**: Fills gaps in graph results with tracks by the selected songs' artists, using cached metadata first and provider discovery when needed
 
 ### Enable Recommendations
 
@@ -457,9 +458,19 @@ RECS_ENABLED=true
 
 ### How It Works
 
-1. Select tracks in the split editor
+1. Select one to five tracks in the split editor
 2. The recommendations panel appears in the Browse panel
 3. Drag suggested tracks into your playlists
+
+Playlist-graph matches appear first, followed by suggestions labeled **Same artist**.
+These fallback suggestions are not genre or similar-artist discovery and do not
+represent graph-confidence scores. Selected tracks, explicitly excluded tracks,
+duplicates, and dismissed suggestions are filtered out. Results can still be empty
+when no eligible tracks are available.
+
+Cached track details keep recommendations usable when possible. Partial metadata
+or discovery failures show a warning with a retry action; failures that prevent
+all usable results surface as errors instead of a blank list.
 
 For detailed documentation, see [docs/RECOMMENDATIONS.md](docs/RECOMMENDATIONS.md).
 

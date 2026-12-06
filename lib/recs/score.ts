@@ -34,6 +34,12 @@ export interface Recommendation {
   score: number;
   rank: number;
   track?: Track; // Populated if track metadata is available
+  basis?: 'graph' | 'same_artist';
+}
+
+export interface RecommendationResult {
+  recommendations: Recommendation[];
+  warnings: string[];
 }
 
 /**
@@ -231,44 +237,24 @@ function mergeCandidateScore(
 /**
  * Filter out excluded tracks from candidates.
  */
-export function filterExcluded(
-  candidateMap: Map<string, RecommendationCandidate>,
+export function filterExcluded<T extends { trackId: string }>(
+  candidateMap: Map<string, T>,
   context: RecommendationContext
-): RecommendationCandidate[] {
+): T[] {
+  const excludedIds = getExcludedTrackIds(context);
+  return [...candidateMap.values()].filter(candidate => !excludedIds.has(candidate.trackId));
+}
+
+/** Persistent global dismissals apply even without a playlist context. */
+export function getExcludedTrackIds(context: RecommendationContext): Set<string> {
   const db = getRecsDb();
-  
-  // Get dismissed tracks for this context
-  let dismissedIds = context.dismissedTrackIds ?? new Set<string>();
-  
-  if (context.playlistId) {
-    // Also check persistent dismissals
-    const persistentDismissed = db.prepare(`
-      SELECT track_id FROM dismissed_recommendations 
-      WHERE context_id IN (?, 'global')
-    `).all(context.playlistId) as Array<{ track_id: string }>;
-    
-    for (const row of persistentDismissed) {
-      dismissedIds = new Set([...dismissedIds, row.track_id]);
-    }
-  }
-  
-  const results: RecommendationCandidate[] = [];
-  
-  for (const [trackId, candidate] of candidateMap) {
-    // Skip if in exclude set (e.g., already in playlist)
-    if (context.excludeTrackIds.has(trackId)) {
-      continue;
-    }
-    
-    // Skip if dismissed
-    if (dismissedIds.has(trackId)) {
-      continue;
-    }
-    
-    results.push(candidate);
-  }
-  
-  return results;
+  const excluded = new Set([...context.excludeTrackIds, ...(context.dismissedTrackIds ?? [])]);
+  const rows = db.prepare(`
+    SELECT track_id FROM dismissed_recommendations
+    WHERE context_id IN (?, 'global')
+  `).all(context.playlistId ?? 'global') as Array<{ track_id: string }>;
+  for (const row of rows) excluded.add(row.track_id);
+  return excluded;
 }
 
 /**

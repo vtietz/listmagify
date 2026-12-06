@@ -6,19 +6,23 @@ import { Sparkles, Loader2, ChevronDown, Search } from 'lucide-react';
 import { useDismissRecommendation } from '@features/playlists/hooks/useRecommendations';
 import { useSavedTracksIndex } from '@features/playlists/hooks/useSavedTracksIndex';
 import { useContextMenuStore } from '@features/split-editor/stores/useContextMenuStore';
-import { EmptyStateCollapsed, EmptyStateExpanded, CollapsedPanel } from './RecommendationsPanelStates';
+import { EmptyStateCollapsed, EmptyStateExpanded, CollapsedPanel, EmptyResultsState } from './RecommendationsPanelStates';
 import { TrackContextMenu } from '../TrackContextMenu';
 import { TRACK_ROW_HEIGHT, TRACK_ROW_HEIGHT_COMPACT } from '../constants';
 import { matchesAllWords } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import type { Track } from '@/lib/music-provider/types';
+import type { Recommendation } from '@/lib/recs/score';
 
-export type RecommendationItem = { trackId: string; score: number; rank: number; track?: Track };
+export type RecommendationItem = Recommendation;
 
 export interface ContentStateProps {
   isEnabled: boolean;
   isLoading: boolean;
   isError: boolean;
+  warnings: string[];
+  onRetry: () => void;
   recommendations: RecommendationItem[];
   hasMore: boolean;
   searchQuery: string;
@@ -43,6 +47,8 @@ function ContentState({
   isEnabled,
   isLoading,
   isError,
+  warnings,
+  onRetry,
   recommendations,
   hasMore,
   searchQuery,
@@ -82,6 +88,12 @@ function ContentState({
 }) {
   return (
     <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+      {!isLoading && !isError && warnings.length > 0 ? (
+        <div role="status" className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground">
+          {warnings.map((warning) => <p key={warning}>{warning}</p>)}
+          <Button variant="link" size="sm" onClick={onRetry}>Retry recommendations</Button>
+        </div>
+      ) : null}
       {!isEnabled ? (
         <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
           <div className="text-center p-4">
@@ -94,18 +106,12 @@ function ContentState({
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : isError ? (
-        <div className="flex items-center justify-center h-full text-sm text-destructive">
-          Failed to load recommendations
+        <div role="alert" className="flex flex-col items-center justify-center h-full text-sm text-destructive">
+          <p>Failed to load recommendations</p>
+          <Button variant="outline" size="sm" onClick={onRetry}>Retry recommendations</Button>
         </div>
       ) : recommendations.length === 0 ? (
-        <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
-          <div className="text-center p-4">
-            <p>{searchQuery ? 'No matches found.' : 'No recommendations found.'}</p>
-            <p className="text-xs mt-1">
-              {searchQuery ? 'Try a different search term.' : 'Add more playlists to build recommendation data.'}
-            </p>
-          </div>
-        </div>
+        <EmptyResultsState searchQuery={searchQuery} hasWarnings={warnings.length > 0} />
       ) : (
         <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-auto">
           <RecommendationsList

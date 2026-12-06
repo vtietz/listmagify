@@ -1,5 +1,26 @@
 import { Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
 
+export function EmptyResultsState({ searchQuery, hasWarnings }: { searchQuery: string; hasWarnings: boolean }) {
+  let message = 'No recommendations found.';
+  let explanation = 'No playlist connections or same-artist suggestions are available. Try another track or load more playlists.';
+  if (searchQuery) {
+    message = 'No matches found.';
+    explanation = 'Try a different search term.';
+  } else if (hasWarnings) {
+    message = 'Recommendations are currently unavailable.';
+    explanation = 'Retry to load track details and discovery results.';
+  }
+
+  return (
+    <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
+      <div className="text-center p-4">
+        <p>{message}</p>
+        <p className="text-xs mt-1">{explanation}</p>
+      </div>
+    </div>
+  );
+}
+
 export function EmptyStateCollapsed({ onToggleExpand }: { onToggleExpand: () => void }) {
   return (
     <div

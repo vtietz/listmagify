@@ -463,4 +463,13 @@ export const recsMigrations: Migration[] = [
       ALTER TABLE import_jobs ADD COLUMN provider_user_ids TEXT NOT NULL DEFAULT '{}';
     `,
   },
+  {
+    version: 23,
+    name: 'add_track_album_display_metadata',
+    sql: `
+      ALTER TABLE tracks ADD COLUMN album_name TEXT;
+      ALTER TABLE tracks ADD COLUMN album_release_date TEXT;
+      ALTER TABLE tracks ADD COLUMN album_release_date_precision TEXT;
+    `,
+  },
 ];

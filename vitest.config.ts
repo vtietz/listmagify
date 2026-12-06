@@ -13,6 +13,7 @@ export default defineConfig({
     testTimeout: 15000,
     include: [
       'tests/unit/**/*.{test,spec}.{ts,tsx}',
+      'app/api/**/*.{test,spec}.{ts,tsx}',
       'features/**/*.{test,spec}.{ts,tsx}',
       'shared/**/*.{test,spec}.{ts,tsx}',
       'widgets/**/*.{test,spec}.{ts,tsx}',

@@ -55,10 +55,10 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const recommendations = await getAppendixRecs(body, providerId);
+    const result = await getAppendixRecs(body, providerId);
 
     return NextResponse.json({
-      recommendations,
+      ...result,
       enabled: true,
     });
 

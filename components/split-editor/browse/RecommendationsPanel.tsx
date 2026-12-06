@@ -73,7 +73,7 @@ export function RecommendationsPanel({
     data,
     isLoading,
     isError,
-    refetch: _refetch,
+    refetch,
   } = useSeedRecommendations(
     selectedTrackIds,
     excludeTrackIds,
@@ -82,7 +82,17 @@ export function RecommendationsPanel({
     50
   );
 
-  const allRecommendations = data?.recommendations ?? EMPTY_RECOMMENDATIONS;
+  const allRecommendations = useMemo(
+    (): RecommendationItem[] => data?.recommendations.filter((recommendation: RecommendationItem) => recommendation.track) ?? EMPTY_RECOMMENDATIONS,
+    [data?.recommendations]
+  );
+  const warnings = useMemo(() => {
+    const messages = new Set<string>(data?.warnings ?? []);
+    if (data?.recommendations.some((recommendation: RecommendationItem) => !recommendation.track)) {
+      messages.add('Some recommendations could not be displayed because track details are unavailable.');
+    }
+    return [...messages];
+  }, [data?.warnings, data?.recommendations]);
   const isEnabled = data?.enabled ?? true;
   const {
     searchQuery,
@@ -120,6 +130,8 @@ export function RecommendationsPanel({
     isEnabled,
     isLoading,
     isError,
+    warnings,
+    onRetry: () => { void refetch(); },
     loadMoreTriggerRef,
     scrollContainerRef,
     rowHeight,
@@ -196,6 +208,7 @@ function RecommendationsList({
         ...recommendation.track!,
         position: idx,
         score: recommendation.score,
+        basis: recommendation.basis,
       })),
     [recommendations]
   );
@@ -213,7 +226,8 @@ function RecommendationsList({
             : undefined;
 
           return (
-            <div key={compositeId} style={{ height: rowHeight }} className="relative group">
+            <div key={compositeId} style={{ height: rowHeight }} className="relative group flex items-center">
+              <div className="min-w-0 flex-1">
               <TrackRow
                 track={track}
                 index={index}
@@ -238,12 +252,19 @@ function RecommendationsList({
                 selectedCount={recsSelection.length}
                 selectedTracks={selectedTracksForDrag}
               />
+              </div>
+              <span
+                className="w-24 shrink-0 px-1 text-xs text-muted-foreground"
+                title={track.basis === 'same_artist' ? 'Same-artist fallback, not a playlist-graph match' : 'Based on captured playlist relationships'}
+              >
+                {track.basis === 'same_artist' ? 'Same artist' : 'Playlist connection'}
+              </span>
               <Button
                 variant="ghost"
                 size="icon"
                 className={cn(
-                  'absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6',
-                  'opacity-0 group-hover:opacity-100 transition-opacity',
+                  'h-6 w-6 shrink-0',
+                  'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity',
                   'text-muted-foreground hover:text-destructive'
                 )}
                 onClick={(event) => {

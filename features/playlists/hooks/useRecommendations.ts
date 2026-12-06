@@ -6,12 +6,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api/client';
 import type { Track } from '@/lib/music-provider/types';
-import type { Recommendation } from '@/lib/recs';
+import type { Recommendation } from '@/lib/recs/score';
 
 interface RecommendationsResponse {
   recommendations: Array<Recommendation & { track?: Track }>;
   enabled: boolean;
   message?: string;
+  warnings?: string[];
 }
 
 interface CaptureResponse {

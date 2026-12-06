@@ -68,10 +68,10 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const recommendations = await getSeedRecs(await request.json(), providerId);
+    const result = await getSeedRecs(await request.json(), providerId);
 
     return NextResponse.json({
-      recommendations,
+      ...result,
       enabled: true,
     });
 
@@ -120,10 +120,10 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const recommendations = await getSeedRecs(parsed.payload, providerId);
+    const result = await getSeedRecs(parsed.payload, providerId);
 
     return NextResponse.json({
-      recommendations,
+      ...result,
       enabled: true,
     });
 

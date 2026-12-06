@@ -24,7 +24,7 @@ When you open playlists in the split editor, the system captures:
 
 **Liked Songs** are also captured, but only for co-occurrence (not adjacency) since their order is reverse-chronological rather than user-curated. This means your liked tracks contribute to taste-based signals without polluting sequential patterns.
 
-This data is stored locally in a SQLite database - nothing is sent externally.
+This data is stored locally in a SQLite database. The graph itself is never sent anywhere; see [Privacy](#storage) for the provider lookups that recommendations can trigger.
 
 ### 2. Recommendation Modes
 
@@ -69,7 +69,7 @@ Dismissals are remembered per-playlist context, so you won't see the same unwant
 All data is stored locally:
 - **Database**: SQLite file at the configured path (default: `./data/recs.db`)
 - **Size**: Typically 10-50 MB depending on library size
-- **Privacy**: No data leaves your server; purely local learning
+- **Privacy**: The playlist graph is stored and scored only on your server. To display and complete recommendations, the server may ask the selected music provider (Spotify or TIDAL) for track details of recommended or selected tracks it has no cached details for, and for top tracks of the selected tracks' artists when the graph yields too few results. These lookups send only those track IDs and artist IDs to the provider, using the signed-in user's provider session; playlist snapshots, graph edges and scores are never sent.
 
 ### Maintenance
 
