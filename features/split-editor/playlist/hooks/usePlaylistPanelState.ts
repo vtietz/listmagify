@@ -262,10 +262,12 @@ export function usePlaylistPanelState({ panelId, isDragSource }: UsePlaylistPane
   const {
     removeTracks,
     handleDeleteSelected,
+    handleRemoveTrack,
     handleDeleteWithAutoSelect: _handleDeleteWithAutoSelect,
     getSortedTrackUris,
     handleSaveCurrentOrder,
     buildReorderActions,
+    buildTrackReorderActions,
     isSavingOrder,
     saveOrderDialogOpen,
     setSaveOrderDialogOpen,
@@ -451,6 +453,7 @@ export function usePlaylistPanelState({ panelId, isDragSource }: UsePlaylistPane
     handleLoadPlaylist,
     handleProviderChange,
     handleDeleteSelected,
+    handleRemoveTrack,
     handleSort,
     handleTrackClick: selectionMgmt.handleTrackClick,
     handleTrackSelect: selectionMgmt.handleTrackSelect,
@@ -491,8 +494,9 @@ export function usePlaylistPanelState({ panelId, isDragSource }: UsePlaylistPane
     getFirstSelectedTrack: selectionMgmt.getFirstSelectedTrack,
     getSelectionBounds: selectionMgmt.getSelectionBounds,
 
-    // Reorder actions
+    // Reorder actions: selection-wide (selection menu) and single-row (row menu)
     buildReorderActions,
+    buildTrackReorderActions,
 
     // New actions
     handlePlayFirst,

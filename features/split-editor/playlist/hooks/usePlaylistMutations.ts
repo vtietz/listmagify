@@ -160,6 +160,20 @@ export function usePlaylistMutations({
     setSelection,
   ]);
 
+  // Remove one specific track (row context menu): independent of selection.
+  const handleRemoveTrack = useCallback((track: Track, position: number) => {
+    if (!playlistId) return;
+    const tracksToRemove = [{ uri: track.uri, positions: [position] }];
+    const mutationParams = snapshotId
+      ? { playlistId, providerId, tracks: tracksToRemove, snapshotId }
+      : { playlistId, providerId, tracks: tracksToRemove };
+
+    // Positions shift after a removal, so position-based selection keys go stale.
+    removeTracks.mutate(mutationParams, {
+      onSuccess: () => setSelection(panelId, []),
+    });
+  }, [playlistId, providerId, snapshotId, removeTracks, panelId, setSelection]);
+
   // Delete handler that auto-selects next track after deletion
   const handleDeleteWithAutoSelect = useCallback(
     (nextIndexToSelect: number | null) => {
@@ -337,13 +351,11 @@ export function usePlaylistMutations({
     setSaveOrderDialogOpen(true);
   }, [playlistId, providerId, panelId, isEditable, sortedTracks, snapshotId, handleSaveWithReplace, sequentialMoves, setSort]);
 
-  // Build reorder actions for context menu
-  const buildReorderActions = useCallback(
-    (trackPosition: number, playPosition?: number) => {
+  // Build reorder actions for a contiguous range starting at fromIndex
+  const createReorderActions = useCallback(
+    ({ fromIndex, rangeLength, lastIndex }: ReorderWindow, playPosition?: number) => {
       if (!playlistId || !isEditable) return {};
 
-      const bounds = getSelectionBounds();
-      const { fromIndex, rangeLength, lastIndex } = getReorderWindow(trackPosition, bounds, selection.size);
       const totalTracks = getTotalTracks(filteredTracks, tracks.length);
       const canMoveBelow = canMoveBelowPlayPosition({
         playPosition,
@@ -405,12 +417,26 @@ export function usePlaylistMutations({
       playlistId,
       providerId,
       isEditable,
-      selection,
-      getSelectionBounds,
       filteredTracks,
       tracks.length,
       reorderTracks,
     ]
+  );
+
+  // Reorder actions for the current selection (selection menu)
+  const buildReorderActions = useCallback(
+    (trackPosition: number, playPosition?: number) => (
+      createReorderActions(getReorderWindow(trackPosition, getSelectionBounds(), selection.size), playPosition)
+    ),
+    [createReorderActions, getSelectionBounds, selection.size],
+  );
+
+  // Reorder actions for a single track (row context menu): ignores selection
+  const buildTrackReorderActions = useCallback(
+    (trackPosition: number, playPosition?: number) => (
+      createReorderActions(getReorderWindow(trackPosition, null, 0), playPosition)
+    ),
+    [createReorderActions],
   );
 
   return {
@@ -418,10 +444,12 @@ export function usePlaylistMutations({
     reorderAllTracks,
     reorderTracks,
     handleDeleteSelected,
+    handleRemoveTrack,
     handleDeleteWithAutoSelect,
     getSortedTrackUris,
     handleSaveCurrentOrder,
     buildReorderActions,
+    buildTrackReorderActions,
     isSavingOrder: reorderAllTracks.isPending || sequentialMoves.state.isMoving,
 
     // Preserve dates flow

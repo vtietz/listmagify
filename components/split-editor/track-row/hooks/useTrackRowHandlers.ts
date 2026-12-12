@@ -28,8 +28,6 @@ interface UseTrackRowHandlersInput {
   isPhone: boolean;
   setMobileOverlay: (overlay: MobileOverlay) => void;
   openContextMenu: ReturnType<typeof useContextMenuStore.getState>['openMenu'];
-  isSelected: boolean;
-  selectedCount: number;
   isEditable: boolean;
   panelId: string | undefined;
   fullMarkerActions: MarkerActions;
@@ -61,8 +59,6 @@ export function useTrackRowHandlers({
   isPhone,
   setMobileOverlay,
   openContextMenu,
-  isSelected,
-  selectedCount,
   isEditable,
   panelId,
   fullMarkerActions,
@@ -191,12 +187,12 @@ export function useTrackRowHandlers({
         return;
       }
 
-      const showMulti = isSelected && isMultiSelect && selectedCount > 1;
+      // Row menus always act on the clicked row, never on the selection.
       openContextMenu({
         track,
         position: { x: e.clientX, y: e.clientY },
-        isMultiSelect: showMulti,
-        selectedCount: showMulti ? selectedCount : 1,
+        isMultiSelect: false,
+        selectedCount: 1,
         isEditable,
         panelId: panelId || '',
         markerActions: fullMarkerActions,
@@ -209,9 +205,6 @@ export function useTrackRowHandlers({
       showHandle,
       wasLongPress,
       resetLongPress,
-      isSelected,
-      isMultiSelect,
-      selectedCount,
       openContextMenu,
       track,
       isEditable,
@@ -239,13 +232,13 @@ export function useTrackRowHandlers({
       const x = spaceRight >= menuWidth + gap
         ? rect.right + gap
         : rect.left - menuWidth - gap;
-      const showMulti = isSelected && isMultiSelect && selectedCount > 1;
 
+      // Row menus always act on the clicked row, never on the selection.
       openContextMenu({
         track,
         position: { x, y: rect.top },
-        isMultiSelect: showMulti,
-        selectedCount: showMulti ? selectedCount : 1,
+        isMultiSelect: false,
+        selectedCount: 1,
         isEditable,
         panelId: panelId || '',
         markerActions: fullMarkerActions,
@@ -255,9 +248,6 @@ export function useTrackRowHandlers({
       });
     },
     [
-      isSelected,
-      isMultiSelect,
-      selectedCount,
       openContextMenu,
       track,
       isEditable,

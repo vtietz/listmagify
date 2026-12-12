@@ -64,35 +64,34 @@ function getPlaylistPanelClassName({
 function buildTrackListOptionalProps({
   isDragSource,
   hasActiveMarkers,
-  handleAddToAllMarkers,
+  handleAddTrackToAllMarkers,
   isEditable,
   buildReorderActions,
   activePlayPosition,
   handleDeleteTrackDuplicates,
-  handleDeleteSelected,
+  handleRemoveTrack,
 }: {
   isDragSource: boolean;
   hasActiveMarkers: boolean;
-  handleAddToAllMarkers: () => void;
+  handleAddTrackToAllMarkers: (track: Track) => void;
   isEditable: boolean;
-  buildReorderActions: PlaylistPanelViewState['buildReorderActions'];
+  buildReorderActions: PlaylistPanelViewState['buildTrackReorderActions'];
   activePlayPosition: number;
   handleDeleteTrackDuplicates: PlaylistPanelViewState['handleDeleteTrackDuplicates'];
-  handleDeleteSelected: PlaylistPanelViewState['handleDeleteSelected'];
+  handleRemoveTrack: PlaylistPanelViewState['handleRemoveTrack'];
 }) {
   const optionalProps: Record<string, unknown> = { isDragSource };
 
   if (hasActiveMarkers) {
     optionalProps.hasAnyMarkers = hasActiveMarkers;
-    optionalProps.onAddToAllMarkers = handleAddToAllMarkers;
+    optionalProps.onAddTrackToAllMarkers = handleAddTrackToAllMarkers;
   }
 
   if (isEditable) {
     optionalProps.buildReorderActions = buildReorderActions;
-    optionalProps.contextTrackActions = {
-      onRemoveFromPlaylist: handleDeleteSelected,
-      canRemove: true,
-    };
+    // Row menus act on the clicked row only (not the selection).
+    optionalProps.onRemoveTrack = handleRemoveTrack;
+    optionalProps.contextTrackActions = { canRemove: true };
   }
 
   if (activePlayPosition >= 0) {
@@ -112,7 +111,7 @@ function PlaylistTrackListState({
   playbackContext,
   isDragSource,
   hasActiveMarkers,
-  handleAddToAllMarkers,
+  handleAddTrackToAllMarkers,
   activePlayPosition,
   isInteractionBlocked,
 }: {
@@ -121,7 +120,7 @@ function PlaylistTrackListState({
   playbackContext: ReturnType<typeof usePlayerStore.getState>['playbackContext'];
   isDragSource: boolean;
   hasActiveMarkers: boolean;
-  handleAddToAllMarkers: () => void;
+  handleAddTrackToAllMarkers: (track: Track) => void;
   activePlayPosition: number;
   isInteractionBlocked: boolean;
 }) {
@@ -142,12 +141,12 @@ function PlaylistTrackListState({
   const optionalProps = buildTrackListOptionalProps({
     isDragSource: isInteractionBlocked ? false : isDragSource,
     hasActiveMarkers,
-    handleAddToAllMarkers,
+    handleAddTrackToAllMarkers,
     isEditable: state.isEditable,
-    buildReorderActions: state.buildReorderActions,
+    buildReorderActions: state.buildTrackReorderActions,
     activePlayPosition,
     handleDeleteTrackDuplicates: state.handleDeleteTrackDuplicates,
-    handleDeleteSelected: state.handleDeleteSelected,
+    handleRemoveTrack: state.handleRemoveTrack,
   });
 
   return (
@@ -212,7 +211,7 @@ function PlaylistPanelTrackArea({
   playbackContext,
   isDragSource,
   hasActiveMarkers,
-  handleAddToAllMarkers,
+  handleAddTrackToAllMarkers,
   activePlayPosition,
 }: {
   panelId: string;
@@ -222,7 +221,7 @@ function PlaylistPanelTrackArea({
   playbackContext: ReturnType<typeof usePlayerStore.getState>['playbackContext'];
   isDragSource: boolean;
   hasActiveMarkers: boolean;
-  handleAddToAllMarkers: () => void;
+  handleAddTrackToAllMarkers: (track: Track) => void;
   activePlayPosition: number;
 }) {
   return (
@@ -252,7 +251,7 @@ function PlaylistPanelTrackArea({
         playbackContext={playbackContext}
         isDragSource={isDragSource}
         hasActiveMarkers={hasActiveMarkers}
-        handleAddToAllMarkers={handleAddToAllMarkers}
+        handleAddTrackToAllMarkers={handleAddTrackToAllMarkers}
         activePlayPosition={activePlayPosition}
         isInteractionBlocked={panelBlocked}
       />
@@ -275,7 +274,7 @@ function PlaylistPanelBody({
   scrollDroppableRef,
   playbackContext,
   handleOpenSelectionMenu,
-  handleAddToAllMarkers,
+  handleAddTrackToAllMarkers,
   hasActiveMarkers,
   activePlayPosition,
   isInteractionBlocked,
@@ -290,7 +289,7 @@ function PlaylistPanelBody({
   scrollDroppableRef: PlaylistPanelState['scrollDroppableRef'];
   playbackContext: ReturnType<typeof usePlayerStore.getState>['playbackContext'];
   handleOpenSelectionMenu: (position: { x: number; y: number }) => void;
-  handleAddToAllMarkers: () => void;
+  handleAddTrackToAllMarkers: (track: Track) => void;
   hasActiveMarkers: boolean;
   activePlayPosition: number;
   isInteractionBlocked: boolean;
@@ -373,7 +372,7 @@ function PlaylistPanelBody({
           playbackContext={playbackContext}
           isDragSource={isDragSource}
           hasActiveMarkers={hasActiveMarkers}
-          handleAddToAllMarkers={handleAddToAllMarkers}
+          handleAddTrackToAllMarkers={handleAddTrackToAllMarkers}
           activePlayPosition={activePlayPosition}
         />
 
@@ -453,6 +452,11 @@ export function PlaylistPanel({
     }
   }, [state, addToMarkers]);
 
+  // Row context menu: always the clicked track, never the selection.
+  const handleAddTrackToAllMarkers = useCallback((track: Track) => {
+    addToMarkers([track.uri]);
+  }, [addToMarkers]);
+
   const handleOpenSelectionMenu = usePlaylistSelectionMenu({
     panelId,
     state,
@@ -502,7 +506,7 @@ export function PlaylistPanel({
       scrollDroppableRef={scrollDroppableRef}
       playbackContext={playbackContext}
       handleOpenSelectionMenu={handleOpenSelectionMenu}
-      handleAddToAllMarkers={handleAddToAllMarkers}
+      handleAddTrackToAllMarkers={handleAddTrackToAllMarkers}
       hasActiveMarkers={hasActiveMarkers}
       activePlayPosition={activePlayPosition}
       isInteractionBlocked={isInteractionBlocked}

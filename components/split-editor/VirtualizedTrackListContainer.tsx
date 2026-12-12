@@ -98,13 +98,15 @@ interface VirtualizedTrackListContainerProps {
   playbackContext?: { sourceId?: string; playlistId?: string } | null;
   /** Optional handler to delete duplicates of a specific track */
   onDeleteTrackDuplicates?: (track: Track, position: number) => void | Promise<void>;
-  /** Optional track actions for context menu (e.g., remove from playlist) */
+  /** Optional track actions for context menu (e.g., canRemove) */
   contextTrackActions?: Partial<TrackActions>;
-  /** Optional handler to add selected tracks to all markers */
-  onAddToAllMarkers?: () => void;
+  /** Optional handler to remove the track a row context menu was opened on */
+  onRemoveTrack?: (track: Track, position: number) => void;
+  /** Optional handler to add the track a row context menu was opened on to all markers */
+  onAddTrackToAllMarkers?: (track: Track) => void;
   /** Whether there are any active insertion markers */
   hasAnyMarkers?: boolean;
-  /** Build reorder actions for a track at given position */
+  /** Build reorder actions for the single track at the given position */
   buildReorderActions?: (trackPosition: number, playPosition?: number) => ReorderActions;
   /** Current playing track position for playback-aware reorder actions */
   activePlayPosition?: number;
@@ -153,7 +155,8 @@ export function VirtualizedTrackListContainer({
   playbackContext,
   onDeleteTrackDuplicates,
   contextTrackActions,
-  onAddToAllMarkers,
+  onRemoveTrack,
+  onAddTrackToAllMarkers,
   hasAnyMarkers,
   buildReorderActions,
   activePlayPosition,
@@ -228,8 +231,8 @@ export function VirtualizedTrackListContainer({
   const profileGetter = hasMultipleContributors ? getProfile : undefined;
 
   const panelMarkerActions: MarkerActions = useMemo(
-    () => buildPanelMarkerActions(hasAnyMarkers, onAddToAllMarkers),
-    [hasAnyMarkers, onAddToAllMarkers],
+    () => buildPanelMarkerActions(hasAnyMarkers),
+    [hasAnyMarkers],
   );
 
   const sharedCtx = useMemo(() => ({
@@ -337,6 +340,8 @@ export function VirtualizedTrackListContainer({
             buildReorderActions,
             activePlayPosition,
             contextTrackActions,
+            onRemoveTrack,
+            onAddTrackToAllMarkers,
             onDeleteTrackDuplicates,
             showReleaseYearColumn,
             showPopularityColumn,

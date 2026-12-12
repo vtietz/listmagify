@@ -19,38 +19,48 @@ function buildResolveOptionLabel(candidate: MatchCandidate): string {
   return `${candidate.previewMetadata.title} — ${artists}${year ? ` (${year})` : ''}`;
 }
 
-/** Build per-row context track actions, merging panel-level base with row-specific duplicate handler */
+/**
+ * Build per-row context track actions. Row menus always act on the row they
+ * were opened on, so track-specific handlers are bound to this row's track.
+ */
 function buildRowContextActions(
   base: Partial<TrackActions> | undefined,
-  onDeleteTrackDuplicates: ((track: Track, position: number) => void | Promise<void>) | undefined,
+  rowHandlers: {
+    onRemoveTrack: ((track: Track, position: number) => void) | undefined;
+    onDeleteTrackDuplicates: ((track: Track, position: number) => void | Promise<void>) | undefined;
+  },
   track: Track,
   position: number,
   isRowDuplicate: boolean,
 ): TrackActions | undefined {
-  if (!onDeleteTrackDuplicates && !base) return undefined;
+  const { onRemoveTrack, onDeleteTrackDuplicates } = rowHandlers;
+  if (!onDeleteTrackDuplicates && !onRemoveTrack && !base) return undefined;
   return {
     ...base,
+    ...(onRemoveTrack ? { onRemoveFromPlaylist: () => onRemoveTrack(track, position) } : undefined),
     ...(onDeleteTrackDuplicates && isRowDuplicate
       ? { onDeleteTrackDuplicates: () => onDeleteTrackDuplicates(track, position) }
       : undefined),
   };
 }
 
-export function buildPanelMarkerActions(
-  hasAnyMarkers: boolean | undefined,
-  onAddToAllMarkers: (() => void) | undefined,
-): MarkerActions {
+export function buildPanelMarkerActions(hasAnyMarkers: boolean | undefined): MarkerActions {
   const markerActions: MarkerActions = {};
 
   if (typeof hasAnyMarkers === 'boolean') {
     markerActions.hasAnyMarkers = hasAnyMarkers;
   }
 
-  if (onAddToAllMarkers) {
-    markerActions.onAddToAllMarkers = onAddToAllMarkers;
-  }
-
   return markerActions;
+}
+
+function buildRowMarkerActions(
+  panelMarkerActions: MarkerActions,
+  onAddTrackToAllMarkers: ((track: Track) => void) | undefined,
+  track: Track,
+): MarkerActions {
+  if (!onAddTrackToAllMarkers) return panelMarkerActions;
+  return { ...panelMarkerActions, onAddToAllMarkers: () => onAddTrackToAllMarkers(track) };
 }
 
 export function shouldRenderInsertionMarkers(
@@ -196,6 +206,8 @@ interface RenderVirtualizedTrackRowParams {
   buildReorderActions: ((trackPosition: number, playPosition?: number) => ReorderActions) | undefined;
   activePlayPosition: number | undefined;
   contextTrackActions: Partial<TrackActions> | undefined;
+  onRemoveTrack: ((track: Track, position: number) => void) | undefined;
+  onAddTrackToAllMarkers: ((track: Track) => void) | undefined;
   onDeleteTrackDuplicates: ((track: Track, position: number) => void | Promise<void>) | undefined;
   showReleaseYearColumn: boolean;
   showPopularityColumn: boolean;
@@ -259,7 +271,7 @@ function buildVirtualizedRowModel(params: RenderVirtualizedTrackRowParams): Virt
   const isRowDuplicate = params.isDuplicate(trackUri);
   const rowContextTrackActions = buildRowContextActions(
     params.contextTrackActions,
-    params.onDeleteTrackDuplicates,
+    { onRemoveTrack: params.onRemoveTrack, onDeleteTrackDuplicates: params.onDeleteTrackDuplicates },
     track,
     trackPosition,
     isRowDuplicate,
@@ -441,7 +453,7 @@ function buildTrackRowInnerProps(
     cumulativeDurationMs: params.cumulativeDurations[rowModel.index] || 0,
     crossesHourBoundary: params.hourBoundaries.has(rowModel.index),
     hourNumber: params.hourBoundaries.get(rowModel.index) || 0,
-    markerActions: params.panelMarkerActions,
+    markerActions: buildRowMarkerActions(params.panelMarkerActions, params.onAddTrackToAllMarkers, rowModel.track),
     pendingStatus: resolvePendingStatus(rowModel.pendingState),
     pendingMessage: rowModel.pendingState?.message,
     onRemovePending: pendingId ? () => params.cancelPending(pendingId) : undefined,
