@@ -355,6 +355,7 @@ function usePlaybackTransportActions(params: {
 
 function usePlaybackSettingsActions(params: {
   controlMutation: ControlMutationState;
+  volumeMutation: Pick<ControlMutationState, 'mutateAsync'>;
   selectedDeviceId: string | null;
   playbackState: PlaybackState | null;
 }) {
@@ -366,10 +367,14 @@ function usePlaybackSettingsActions(params: {
     });
   }, [params]);
 
-  const setVolume = useCallback(async (volumePercent: number) => {
-    await params.controlMutation.mutateAsync({
+  const setVolume = useCallback(async (volumePercent: number, deviceId?: string) => {
+    // Separate mutation: volume changes must not block transport controls
+    // (isLoading) nor trigger a playback-state refetch per slider step.
+    // The caller may pin the target device so queued changes never drift to
+    // a device selected later.
+    await params.volumeMutation.mutateAsync({
       action: 'volume',
-      deviceId: params.selectedDeviceId || undefined,
+      deviceId: deviceId || params.selectedDeviceId || undefined,
       volumePercent,
     });
   }, [params]);
@@ -623,6 +628,44 @@ export function useSpotifyPlayer(options?: UseSpotifyPlayerOptions) {
     },
   });
 
+  // Volume mutation: no refetch, no global loading state. On success, write the
+  // new volume into the cached playback state so the next render is consistent.
+  const volumeMutation = useMutation({
+    mutationFn: async (params: ControlParams) => {
+      assertPlaybackSupported(isPlaybackSupported);
+
+      return apiFetch<ControlResponse>(`/api/player/control?provider=${providerId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+    },
+    onSuccess: (_data: ControlResponse, params: ControlParams) => {
+      if (typeof params.volumePercent !== 'number') {
+        return;
+      }
+      const { volumePercent, deviceId } = params;
+      // Only patch the cache if it still describes the device this request
+      // targeted; a poll may have switched it to another device meanwhile.
+      queryClient.setQueryData(['playback-state', providerId], (prev: PlaybackState | null | undefined) => (
+        prev?.device && deviceId && prev.device.id === deviceId
+          ? { ...prev, device: { ...prev.device, volumePercent } }
+          : prev
+      ));
+    },
+    onError: (error: Error & { message?: string }) => {
+      handlePlaybackControlError({
+        error,
+        isPhone,
+        setDeviceSelectorOpen,
+        setMobileOverlay,
+        queryClient,
+        providerId,
+        setError,
+      });
+    },
+  });
+
   const { play, pause, togglePlayPause, next, previous } = usePlaybackTransportActions({
     controlMutation,
     selectedDeviceId,
@@ -637,6 +680,7 @@ export function useSpotifyPlayer(options?: UseSpotifyPlayerOptions) {
 
   const { seek, setVolume, toggleShuffle, cycleRepeat } = usePlaybackSettingsActions({
     controlMutation,
+    volumeMutation,
     selectedDeviceId,
     playbackState,
   });

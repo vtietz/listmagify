@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { AddToPlaylistDialog } from '@/components/playlist/AddToPlaylistDialog';
 import { cn } from '@/lib/utils';
+import { useVolumeControl } from '../hooks/useVolumeControl';
 
 interface PlayerActionsProps {
   trackId: string | null;
@@ -22,11 +23,13 @@ interface PlayerActionsProps {
   isInserting: boolean;
   volumePercent: number;
   deviceName?: string | null | undefined;
+  /** Device volume changes are sent to; switching it drops queued changes. */
+  deviceId?: string | null | undefined;
   deviceIsActive: boolean;
   isMobile?: boolean;
   onToggleLike: () => void;
   onAddToMarkers: () => void;
-  onSetVolume: (volume: number) => void;
+  onSetVolume: (volume: number, deviceId?: string) => Promise<unknown> | void;
   onDeviceClick: () => void;
 }
 
@@ -255,8 +258,9 @@ export function PlayerActions({
   hasActiveMarkers,
   totalMarkers,
   isInserting,
-  volumePercent,
+  volumePercent: remoteVolumePercent,
   deviceName,
+  deviceId = null,
   deviceIsActive,
   isMobile = false,
   onToggleLike,
@@ -267,14 +271,21 @@ export function PlayerActions({
   const [isVolumePopoverOpen, setIsVolumePopoverOpen] = useState(false);
   const [showPlaylistDialog, setShowPlaylistDialog] = useState(false);
 
-  const handleVolumeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const volume = parseInt(e.target.value, 10);
-    onSetVolume(volume);
-  }, [onSetVolume]);
+  const sendVolume = useCallback(
+    async (volume: number, targetDeviceId: string | null) => {
+      await onSetVolume(volume, targetDeviceId ?? undefined);
+    },
+    [onSetVolume],
+  );
+  const { volumePercent, setVolume, toggleMute: handleMuteToggle } = useVolumeControl(
+    remoteVolumePercent,
+    deviceId,
+    sendVolume,
+  );
 
-  const handleMuteToggle = useCallback(() => {
-    onSetVolume(volumePercent ? 0 : 50);
-  }, [volumePercent, onSetVolume]);
+  const handleVolumeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    setVolume(parseInt(e.target.value, 10));
+  }, [setVolume]);
 
   const handleAddClick = useCallback(() => {
     if (hasActiveMarkers) {

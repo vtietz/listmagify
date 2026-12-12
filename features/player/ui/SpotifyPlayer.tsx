@@ -124,16 +124,7 @@ function useAddToMarkersAction({
 function ResponsivePlayerActions({
   track,
   trackIsLiked,
-  hasActiveMarkers,
-  totalMarkers,
-  isInserting,
-  volumePercent,
-  deviceName,
-  deviceIsActive,
-  onToggleLike,
-  onAddToMarkers,
-  onSetVolume,
-  onDeviceClick,
+  ...actionProps
 }: {
   track: PlaybackTrack;
   trackIsLiked: boolean;
@@ -142,28 +133,20 @@ function ResponsivePlayerActions({
   isInserting: boolean;
   volumePercent: number;
   deviceName?: string | undefined;
+  deviceId?: string | null | undefined;
   deviceIsActive: boolean;
   onToggleLike: () => void;
   onAddToMarkers: () => void;
-  onSetVolume: (volumePercent: number) => Promise<void>;
+  onSetVolume: (volumePercent: number, deviceId?: string) => Promise<void>;
   onDeviceClick: () => void;
 }) {
   const commonProps = {
+    ...actionProps,
     trackId: track.id,
     trackUri: track.uri,
     trackName: track.name,
     trackArtists: track.artists,
     isLiked: trackIsLiked,
-    hasActiveMarkers,
-    totalMarkers,
-    isInserting,
-    volumePercent,
-    deviceName,
-    deviceIsActive,
-    onToggleLike,
-    onAddToMarkers,
-    onSetVolume,
-    onDeviceClick,
   };
 
   return (
@@ -253,6 +236,7 @@ function SpotifyPlayerTrackView({
   isInserting,
   volumePercent,
   deviceName,
+  deviceId,
   deviceIsActive,
   onToggleLike,
   onAddToMarkers,
@@ -288,10 +272,11 @@ function SpotifyPlayerTrackView({
   isInserting: boolean;
   volumePercent: number;
   deviceName?: string | undefined;
+  deviceId?: string | null | undefined;
   deviceIsActive: boolean;
   onToggleLike: () => void;
   onAddToMarkers: () => void;
-  onSetVolume: (volumePercent: number) => Promise<void>;
+  onSetVolume: (volumePercent: number, deviceId?: string) => Promise<void>;
   onDeviceClick: () => void;
   deviceSelectorProps: Parameters<typeof PlayerDeviceSelector>[0];
 }) {
@@ -330,6 +315,7 @@ function SpotifyPlayerTrackView({
           isInserting={isInserting}
           volumePercent={volumePercent}
           deviceName={deviceName}
+          deviceId={deviceId}
           deviceIsActive={deviceIsActive}
           onToggleLike={onToggleLike}
           onAddToMarkers={onAddToMarkers}
@@ -415,6 +401,8 @@ function useSpotifyPlayerViewModel(shouldPollPlaybackState: boolean) {
     player,
     track: derived.track,
     device: derived.device,
+    // Device volume changes target: the selected device, else the playing one.
+    volumeDeviceId: player.selectedDeviceId ?? derived.device?.id ?? null,
     volumePercent: derived.volumePercent,
     deviceIsActive: derived.deviceIsActive,
     durationMs: derived.durationMs,
@@ -545,6 +533,7 @@ export function SpotifyPlayer({ forceShow = false, onTrackClick }: SpotifyPlayer
       isInserting={model.insertion.isInserting}
       volumePercent={model.volumePercent}
       deviceName={model.device?.name}
+      deviceId={model.volumeDeviceId}
       deviceIsActive={model.deviceIsActive}
       onToggleLike={model.handleToggleLike}
       onAddToMarkers={model.handleAddToMarkers}
