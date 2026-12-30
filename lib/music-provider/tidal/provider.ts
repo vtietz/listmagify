@@ -511,16 +511,19 @@ export function createTidalProvider(dependencies: TidalProviderDependencies = {}
       const { fromIndex, toIndex } = payload;
 
       const allReferences = await transport.fetchAllPlaylistItemReferences(payload.playlistId);
+      // Client positions count track entries only (see mapTrackListDocument).
+      const trackReferences = allReferences.filter((reference) => reference.type === 'tracks');
 
-      if (fromIndex < 0 || fromIndex >= allReferences.length || toIndex < 0 || toIndex > allReferences.length) {
+      if (fromIndex < 0 || fromIndex >= trackReferences.length || toIndex < 0 || toIndex > trackReferences.length) {
         throw new ProviderApiError('reorderTracks failed: invalid indexes', 400, DEFAULT_PROVIDER_ID);
       }
 
-      const movedLength = Math.min(rangeLength, allReferences.length - fromIndex);
+      const movedLength = Math.min(rangeLength, trackReferences.length - fromIndex);
       if (movedLength <= 0) {
         return { snapshotId: makeSnapshotId() };
       }
 
+      // Rejects playlists with videos: rewriting the tracks would move all videos to the front.
       const fallbackReplace = async (): Promise<{ snapshotId: string }> => {
         const reorderedTrackUris = applyReorderToTrackUris(allReferences, fromIndex, toIndex, movedLength, DEFAULT_PROVIDER_ID);
         return this.replacePlaylistTracks(payload.playlistId, reorderedTrackUris);
@@ -530,7 +533,7 @@ export function createTidalProvider(dependencies: TidalProviderDependencies = {}
         return fallbackReplace();
       }
 
-      const nativePlan = buildNativeReorderPayload(allReferences, fromIndex, toIndex, movedLength, DEFAULT_PROVIDER_ID);
+      const nativePlan = buildNativeReorderPayload(trackReferences, fromIndex, toIndex, movedLength, DEFAULT_PROVIDER_ID);
       if (nativePlan.payload.data.length === 0) {
         return { snapshotId: makeSnapshotId() };
       }

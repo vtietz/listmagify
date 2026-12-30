@@ -4,7 +4,7 @@ import { ProviderApiError } from '@/lib/music-provider/types';
 
 type ItemRef = {
   id: string;
-  type: 'tracks';
+  type: 'tracks' | 'videos';
   itemId: string;
 };
 
@@ -86,6 +86,36 @@ describe('tidal provider reorder', () => {
 
     const headers = patchInit.headers as Headers;
     expect(headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+
+  it.each([
+    ['down', { fromIndex: 0, toIndex: 2 }, 'item-1', 'item-3'],
+    ['up', { fromIndex: 2, toIndex: 1 }, 'item-3', 'item-2'],
+    ['to the end', { fromIndex: 0, toIndex: 3 }, 'item-1', null],
+  ])('counts positions over tracks only when moving %s past videos', async (_label, move, movedItem, positionBefore) => {
+    process.env.TIDAL_NATIVE_REORDER = '1';
+    const fetchImpl = vi.fn<typeof fetch>(async (_input, init) => (
+      init?.method === 'PATCH'
+        ? jsonResponse(200, { data: [] })
+        : jsonResponse(200, createPlaylistItemsPage([
+          { id: 'video-1', type: 'videos', itemId: 'video-item-1' },
+          { id: 'track-1', type: 'tracks', itemId: 'item-1' },
+          { id: 'video-2', type: 'videos', itemId: 'video-item-2' },
+          { id: 'track-2', type: 'tracks', itemId: 'item-2' },
+          { id: 'track-3', type: 'tracks', itemId: 'item-3' },
+        ]))
+    ));
+    const provider = createTidalProvider({
+      fetchImpl,
+      getSession: vi.fn().mockResolvedValue({ accessToken: 'token' }),
+    });
+
+    await provider.reorderTracks({ playlistId: 'playlist-1', ...move });
+
+    const patch = fetchImpl.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    const payload = JSON.parse(String(patch?.[1]?.body));
+    expect(payload.data.map((entry: { meta: { itemId: string } }) => entry.meta.itemId)).toEqual([movedItem]);
+    expect(payload.meta.positionBefore).toBe(positionBefore);
   });
 
   it('sets positionBefore to null when moving to tail', async () => {
