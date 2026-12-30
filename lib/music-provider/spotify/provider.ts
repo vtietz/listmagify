@@ -11,6 +11,7 @@ import {
   type PlaylistPageResult,
   type PlaylistPermissionsResult,
   type PlaylistTracksPageResult,
+  type PlaylistEntries,
   type PositionedTrackRemoval,
   type PublicUserProfileResult,
   type ProviderClientOptions,
@@ -50,6 +51,7 @@ import {
   batchAddTracks,
   batchRemovePlaylistTracks,
   batchReplacePlaylistTracks,
+  fetchPlaylistEntries,
   fetchPlaylistTrackUris,
   removePlaylistTracksAtPositions,
 } from '@/lib/music-provider/spotify/batchOperations';
@@ -390,6 +392,10 @@ export function createSpotifyProvider(
 
     async getPlaylistTrackUris(playlistId: string): Promise<string[]> {
       return fetchPlaylistTrackUris(playlistId, deps);
+    },
+
+    async getPlaylistEntries(playlistId: string): Promise<PlaylistEntries> {
+      return fetchPlaylistEntries(playlistId, deps);
     },
 
     async replacePlaylistTracks(playlistId: string, trackUris: string[]): Promise<{ snapshotId: string }> {

@@ -34,7 +34,8 @@ export type SequentialMoveState = {
 type ExecuteParams = {
   playlistId: string;
   providerId: MusicProviderId;
-  snapshotId: string;
+  /** URI of every playlist entry in the order `moves` was planned for */
+  expectedUris: string[];
   moves: MoveStep[];
 };
 
@@ -62,7 +63,7 @@ export function useSequentialMoves() {
   );
 
   const execute = useCallback(
-    async ({ playlistId, providerId, snapshotId, moves }: ExecuteParams): Promise<boolean> => {
+    async ({ playlistId, providerId, expectedUris, moves }: ExecuteParams): Promise<boolean> => {
       cancelledRef.current = false;
       setState({
         isMoving: true,
@@ -70,7 +71,30 @@ export function useSequentialMoves() {
         error: null,
       });
 
-      let currentSnapshotId = snapshotId;
+      const fail = (error: unknown, describe: (message: string) => string): false => {
+        const message = error instanceof Error ? error.message : 'Move operation failed';
+        setState({ isMoving: false, progress: null, error: message });
+        invalidatePlaylist(playlistId, providerId);
+        toast.error(describe(message));
+        return false;
+      };
+
+      // Moves address tracks by index, so they must run against the planned version.
+      let currentSnapshotId: string | null;
+      try {
+        const verified = await apiFetch<{ snapshotId: string | null }>(
+          `/api/playlists/${playlistId}/verify-order?provider=${providerId}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uris: expectedUris }),
+            suppressErrorDialog: true,
+          },
+        );
+        currentSnapshotId = verified.snapshotId;
+      } catch (error) {
+        return fail(error, (message) => `Order not saved: ${message}`);
+      }
 
       for (let i = 0; i < moves.length; i++) {
         if (cancelledRef.current) {
@@ -92,7 +116,7 @@ export function useSequentialMoves() {
                 fromIndex: move.fromIndex,
                 toIndex: move.toIndex,
                 rangeLength: 1,
-                snapshotId: currentSnapshotId,
+                ...(currentSnapshotId ? { snapshotId: currentSnapshotId } : {}),
               }),
               suppressErrorDialog: true,
             },
@@ -105,20 +129,11 @@ export function useSequentialMoves() {
             progress: { current: i + 1, total: moves.length },
           }));
         } catch (error) {
-          const message =
-            error instanceof Error ? error.message : 'Move operation failed';
-
-          setState({
-            isMoving: false,
-            progress: null,
-            error: message,
-          });
-
-          invalidatePlaylist(playlistId, providerId);
-          toast.error(
-            `Failed at move ${i + 1}/${moves.length}: ${message}. Playlist partially reordered.`,
-          );
-          return false;
+          return fail(error, (message) => (
+            i === 0
+              ? `Failed to save playlist order: ${message}`
+              : `Failed at move ${i + 1}/${moves.length}: ${message}. Playlist partially reordered.`
+          ));
         }
       }
 

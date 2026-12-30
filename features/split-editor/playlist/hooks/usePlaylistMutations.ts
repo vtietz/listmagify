@@ -4,7 +4,7 @@
 
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { getTrackSelectionKey } from '@/lib/dnd/selection';
 import {
@@ -12,7 +12,10 @@ import {
   useReorderAllTracks,
   useReorderTracks,
 } from '@/lib/spotify/playlistMutations';
-import { getSortedValidTrackUris } from './panelUtils';
+import { getPendingIdFromUri } from '@features/split-editor/hooks/state';
+import { supportsInPlaceReorder } from '@/lib/music-provider/capabilities';
+import { toast } from '@/lib/ui/toast';
+import { isReAddableUri } from '@/lib/music-provider/playlistEntries';
 import { useSequentialMoves } from './useSequentialMoves';
 import { computeMovePlan, type MovePlan } from '@/lib/utils/reorderMoves';
 import type { Track } from '@/lib/music-provider/types';
@@ -28,6 +31,8 @@ interface UsePlaylistMutationsOptions {
   filteredTracks: Track[];
   sortedTracks: Track[];
   tracks: Track[];
+  /** Every playlist track is loaded and no refetch is running */
+  isFullyLoaded: boolean;
   selection: Set<string>;
   setSelection: (panelId: string, keys: string[]) => void;
   setSort: (panelId: string, key: SortKey, direction: SortDirection) => void;
@@ -107,6 +112,7 @@ export function usePlaylistMutations({
   filteredTracks,
   sortedTracks,
   tracks,
+  isFullyLoaded,
   selection,
   setSelection,
   setSort,
@@ -246,66 +252,93 @@ export function usePlaylistMutations({
     ]
   );
 
-  // Get URIs for saving order
-  const getSortedTrackUris = useCallback(
-    (): string[] => getSortedValidTrackUris(sortedTracks),
+  // Pending rows are placeholders for tracks that are not in the playlist yet.
+  const tracksToSave = useMemo(
+    () => sortedTracks.filter((track) => getPendingIdFromUri(track.uri) === null),
     [sortedTracks]
   );
+  const unreplaceableCount = useMemo(
+    () => tracksToSave.filter((track) => !isReAddableUri(track.uri, providerId)).length,
+    [tracksToSave, providerId]
+  );
+
+  // Saving an incomplete track list would truncate or scramble the playlist.
+  const canSaveNow = useCallback((): boolean => {
+    if (isFullyLoaded) return true;
+    toast.info('Not all tracks are loaded yet. Wait for loading to finish or reload the playlist.');
+    return false;
+  }, [isFullyLoaded]);
 
   // Replace all tracks (fast, resets added_at)
-  const handleSaveWithReplace = useCallback(async () => {
+  const handleSaveWithReplace = useCallback(() => {
     if (!playlistId || !isEditable) return;
     setSaveOrderDialogOpen(false);
+    if (!canSaveNow()) return;
 
-    const trackUris = getSortedTrackUris();
-    if (trackUris.length === 0) {
-      console.warn('[handleSaveWithReplace] No valid track URIs found to save');
+    if (unreplaceableCount > 0) {
+      toast.error(
+        `Order not saved: replacing would remove ${unreplaceableCount} local or unavailable track${unreplaceableCount > 1 ? 's' : ''}.`
+      );
       return;
     }
 
-    const totalTracks = sortedTracks.length;
-    if (trackUris.length < totalTracks) {
-      console.warn(
-        `[handleSaveWithReplace] ${totalTracks - trackUris.length} track(s) filtered out ` +
-          `(local files, episodes, or tracks without valid URIs). Saving ${trackUris.length} valid tracks.`
-      );
-    }
-
-    try {
-      await reorderAllTracks.mutateAsync({ playlistId, providerId, trackUris });
-      setSort(panelId, 'position', 'asc');
-    } catch (error) {
-      console.error('[handleSaveWithReplace] Failed to save playlist order:', error);
-      throw error;
-    }
+    // Result toasts are shown by useReorderAllTracks
+    reorderAllTracks.mutate(
+      { playlistId, providerId, trackUris: tracksToSave.map((track) => track.uri) },
+      { onSuccess: () => setSort(panelId, 'position', 'asc') }
+    );
   }, [
     panelId,
     playlistId,
     providerId,
     isEditable,
-    getSortedTrackUris,
-    sortedTracks,
+    canSaveNow,
+    unreplaceableCount,
+    tracksToSave,
     reorderAllTracks,
     setSort,
   ]);
 
-  // Sequential moves (slower, preserves added_at) — uses current movePlan state
-  const handleSaveWithPreserveDates = useCallback(async () => {
-    if (!playlistId || !isEditable || !movePlan || !snapshotId) return;
-    setSaveOrderDialogOpen(false);
+  // Plan from the tracks currently shown; reports why nothing can be saved.
+  const planSave = useCallback((): MovePlan | null => {
+    if (!canSaveNow()) return null;
 
-    const success = await sequentialMoves.execute({
-      playlistId,
-      providerId,
-      snapshotId,
-      moves: movePlan.moves,
-    });
+    const plan = computeMovePlan(tracksToSave);
+    if (!plan) {
+      toast.error('Could not determine the current order. Reload the playlist and try again.');
+      return null;
+    }
 
+    if (plan.totalMoves === 0) {
+      toast.info('Playlist is already saved in this order');
+      return null;
+    }
+
+    return plan;
+  }, [canSaveNow, tracksToSave]);
+
+  const executeMoves = useCallback(async (plan: MovePlan) => {
+    if (!playlistId) return;
+
+    const expectedUris = [...tracksToSave]
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+      .map((track) => track.uri);
+    const success = await sequentialMoves.execute({ playlistId, providerId, expectedUris, moves: plan.moves });
     if (success) {
       setSort(panelId, 'position', 'asc');
       setMovePlan(null);
     }
-  }, [playlistId, providerId, panelId, isEditable, snapshotId, movePlan, sequentialMoves, setSort]);
+  }, [playlistId, providerId, panelId, tracksToSave, sequentialMoves, setSort]);
+
+  // Sequential moves (slower, preserves added_at). Re-planned on confirm because the
+  // playlist may have been refetched while the dialog was open.
+  const handleSaveWithPreserveDates = useCallback(async () => {
+    if (!playlistId || !isEditable) return;
+    setSaveOrderDialogOpen(false);
+
+    const plan = planSave();
+    if (plan) await executeMoves(plan);
+  }, [playlistId, isEditable, planSave, executeMoves]);
 
   // Cancel in-progress sequential moves
   const handleCancelMoves = useCallback(() => {
@@ -316,40 +349,24 @@ export function usePlaylistMutations({
   const handleSaveCurrentOrder = useCallback(() => {
     if (!playlistId || !isEditable) return;
 
-    // For non-Spotify providers, always use replace (no snapshotId chaining)
-    if (providerId !== 'spotify') {
+    const plan = planSave();
+    if (!plan) return;
+
+    // Without in-place moves the playlist is rewritten either way
+    if (!supportsInPlaceReorder(providerId)) {
       handleSaveWithReplace();
       return;
     }
 
-    const plan = computeMovePlan(sortedTracks);
+    // Few moves — preserve dates without asking
+    if (plan.totalMoves <= 2) {
+      void executeMoves(plan);
+      return;
+    }
+
     setMovePlan(plan);
-
-    if (plan.totalMoves === 0) {
-      // Already in target order
-      return;
-    }
-
-    if (plan.totalMoves <= 2 && snapshotId) {
-      // Few moves — auto-preserve dates without dialog
-      // Execute directly with the just-computed plan via sequentialMoves
-      sequentialMoves.execute({
-        playlistId,
-        providerId,
-        snapshotId,
-        moves: plan.moves,
-      }).then((success) => {
-        if (success) {
-          setSort(panelId, 'position', 'asc');
-          setMovePlan(null);
-        }
-      });
-      return;
-    }
-
-    // Show dialog for user choice
     setSaveOrderDialogOpen(true);
-  }, [playlistId, providerId, panelId, isEditable, sortedTracks, snapshotId, handleSaveWithReplace, sequentialMoves, setSort]);
+  }, [playlistId, providerId, isEditable, planSave, executeMoves, handleSaveWithReplace]);
 
   // Build reorder actions for a contiguous range starting at fromIndex
   const createReorderActions = useCallback(
@@ -404,6 +421,7 @@ export function usePlaylistMutations({
 
           reorderTracks.mutate({
             playlistId,
+            providerId,
             fromIndex,
             toIndex,
             rangeLength,
@@ -446,7 +464,6 @@ export function usePlaylistMutations({
     handleDeleteSelected,
     handleRemoveTrack,
     handleDeleteWithAutoSelect,
-    getSortedTrackUris,
     handleSaveCurrentOrder,
     buildReorderActions,
     buildTrackReorderActions,
@@ -456,6 +473,7 @@ export function usePlaylistMutations({
     saveOrderDialogOpen,
     setSaveOrderDialogOpen,
     movePlan,
+    unreplaceableCount,
     sequentialMoveState: sequentialMoves.state,
     handleSaveWithReplace,
     handleSaveWithPreserveDates,

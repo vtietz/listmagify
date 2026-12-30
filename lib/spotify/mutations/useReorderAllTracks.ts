@@ -27,6 +27,7 @@ export function useReorderAllTracks() {
         body: JSON.stringify({
           trackUris: params.trackUris,
         }),
+        suppressErrorDialog: true,
       });
     },
     onSuccess: (_data: MutationResponse, params: ReorderAllTracksParams) => {
@@ -50,10 +51,15 @@ export function useReorderAllTracks() {
       
       toast.success('Playlist order saved');
     },
-    onError: (_error: Error) => {
-      // Global error interceptor in apiFetch will show the error dialog
-      // Just show a brief toast for immediate feedback
-      toast.error('Failed to save playlist order');
+    onError: (error: Error, params: ReorderAllTracksParams) => {
+      // The playlist changed elsewhere or was partly rewritten: show its real state
+      queryClient.invalidateQueries({
+        queryKey: playlistTracksInfiniteByProvider(
+          params.playlistId,
+          params.providerId ?? DEFAULT_MUSIC_PROVIDER_ID
+        ),
+      });
+      toast.error(`Failed to save playlist order: ${error.message}`);
     },
   });
 }

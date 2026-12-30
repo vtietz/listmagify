@@ -25,6 +25,8 @@ interface SaveOrderDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   moveCount: number;
+  /** Local or unavailable tracks that a replace would delete */
+  unreplaceableCount: number;
   onReplace: () => void;
   onPreserveDates: () => void;
 }
@@ -42,6 +44,7 @@ export function SaveOrderDialog({
   open,
   onOpenChange,
   moveCount,
+  unreplaceableCount,
   onReplace,
   onPreserveDates,
 }: SaveOrderDialogProps) {
@@ -60,12 +63,19 @@ export function SaveOrderDialog({
                 uses individual move operations and takes longer (
                 {estimatedTime}).
               </div>
+              {unreplaceableCount > 0 && (
+                <p>
+                  Replace is unavailable: it would remove {unreplaceableCount} local or
+                  unavailable track{unreplaceableCount > 1 ? 's' : ''}.
+                </p>
+              )}
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogAction
             className={cn(buttonVariants({ variant: 'outline' }))}
+            disabled={unreplaceableCount > 0}
             onClick={() => {
               onReplace();
               onOpenChange(false);

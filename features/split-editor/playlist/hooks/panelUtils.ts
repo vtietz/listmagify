@@ -5,7 +5,6 @@
 
 import { getTrackSelectionKey } from '@/lib/dnd/selection';
 import type { Track } from '@/lib/music-provider/types';
-import { detectMusicProviderIdFromUri } from '@/lib/music-provider/providerId';
 
 /**
  * Build a set of duplicate URIs (URIs that appear more than once in the track list).
@@ -124,21 +123,6 @@ export function computeCumulativeDurationsAndHourBoundaries(filteredTracks: Trac
   }
   
   return { cumulativeDurations, hourBoundaries };
-}
-
-/**
- * Extract valid Spotify track URIs from sorted tracks.
- * Filters out: local files (spotify:local:...), episodes (spotify:episode:...), and invalid URIs.
- */
-export function getSortedValidTrackUris(sortedTracks: Track[]): string[] {
-  return sortedTracks
-    .map((track: Track) => track.uri)
-    .filter((uri): uri is string =>
-      typeof uri === 'string' &&
-      uri.length > 0 &&
-      detectMusicProviderIdFromUri(uri) === 'spotify' &&
-      uri.includes(':track:')
-    );
 }
 
 /**

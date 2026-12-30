@@ -47,6 +47,7 @@ vi.mock('@/lib/spotify/playlistMutations', () => ({
   useAddTracks: () => ({ mutate: addTracksMutate }),
   useRemoveTracks: () => ({ mutate: removeTracksMutate }),
   useReorderTracks: () => ({ mutate: reorderTracksMutate }),
+  useMoveTracks: () => ({ mutate: vi.fn() }),
 }));
 
 vi.mock('@/lib/utils/debug', () => ({

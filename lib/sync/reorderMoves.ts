@@ -89,3 +89,19 @@ export function planReorderMoves(desiredOrder: readonly number[]): ReorderMove[]
 
   return moves;
 }
+
+/**
+ * Moves that gather the entries at `positions` in front of `targetIndex` (an index
+ * in the current playlist), keeping their relative order. Entries already in place
+ * are skipped.
+ */
+export function planMovesToTarget(positions: readonly number[], targetIndex: number): ReorderMove[] {
+  // Nearest entry first on both sides, so pending source indices never shift.
+  const above = positions.filter((position) => position < targetIndex).sort((a, b) => b - a);
+  const below = positions.filter((position) => position >= targetIndex).sort((a, b) => a - b);
+
+  return [
+    ...above.map((fromIndex, offset) => ({ fromIndex, toIndex: targetIndex - offset })),
+    ...below.map((fromIndex, offset) => ({ fromIndex, toIndex: targetIndex + offset })),
+  ].filter(({ fromIndex, toIndex }) => toIndex !== fromIndex && toIndex !== fromIndex + 1);
+}

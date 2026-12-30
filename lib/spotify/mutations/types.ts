@@ -37,6 +37,14 @@ export interface ReorderTracksParams {
   snapshotId?: string;
 }
 
+export interface MoveTracksParams {
+  providerId?: MusicProviderId;
+  playlistId: string;
+  tracks: Array<{ uri: string; positions: number[] }>;
+  /** Insert before this index, in the playlist before the move */
+  toIndex: number;
+}
+
 export interface ReorderAllTracksParams {
   providerId?: MusicProviderId;
   playlistId: string;

@@ -39,6 +39,14 @@ export interface MutationHandlers {
       rangeLength?: number;
     }) => void;
   };
+  moveTracks: {
+    mutate: (params: {
+      providerId?: MusicProviderId;
+      playlistId: string;
+      tracks: TrackWithPositions[];
+      toIndex: number;
+    }) => void;
+  };
 }
 
 /**
@@ -53,6 +61,23 @@ export interface DropContext {
   clearSelection?: () => void;
 }
 
+/** Move a non-contiguous selection in front of `toIndex` within one playlist. */
+function moveNonContiguousTracks(
+  toIndex: number,
+  dragTracks: Track[],
+  providerId: MusicProviderId,
+  playlistId: string,
+  { mutations, orderedTracks }: DropContext
+): void {
+  logDebug('✅ REORDER non-contiguous:', dragTracks.map((t) => t.position), '→', toIndex);
+  mutations.moveTracks.mutate({
+    providerId,
+    playlistId,
+    tracks: buildTracksWithPositions(dragTracks, orderedTracks),
+    toIndex,
+  });
+}
+
 /**
  * Handle same panel, same playlist operations (always reorder/move)
  * Note: Intra-panel DND always moves items regardless of dndMode setting
@@ -61,11 +86,9 @@ export function handleSamePanelDrop(
   effectiveMode: 'copy' | 'move',
   sourceIndex: number,
   targetIndex: number,
-  effectiveTargetIndex: number,
   dragTracks: Track[],
   dragTrackUris: string[],
   providerId: MusicProviderId,
-  sourcePlaylistId: string,
   targetPlaylistId: string,
   context: DropContext
 ): boolean {
@@ -138,46 +161,7 @@ export function handleSamePanelDrop(
     return true;
   }
 
-  // Non-contiguous move within same playlist: fall back to remove + add
-  logDebug('✅ REORDER non-contiguous:', selectedIndices, '→', effectiveTargetIndex, '(add+remove)');
-  console.debug('[DND] end: branch = non-contiguous', {
-    toIndex: effectiveTargetIndex,
-    trackCount: dragTrackUris.length,
-  });
-
-  // Build tracks with positions for precise removal (handles duplicate tracks)
-  const tracksWithPositions = buildTracksWithPositions(dragTracks, orderedTracks);
-
-  // Adjust positions after add: if we add N tracks at position X, all tracks at position >= X shift by N
-  const adjustedTracksWithPositions = tracksWithPositions.map(track => ({
-    ...track,
-    positions: track.positions.map(pos => {
-      // If original position is >= insertion point, it shifts by the number of added tracks
-      if (pos >= effectiveTargetIndex) {
-        return pos + dragTrackUris.length;
-      }
-      return pos;
-    })
-  }));
-
-  mutations.addTracks.mutate(
-    {
-      providerId,
-      playlistId: targetPlaylistId,
-      trackUris: dragTrackUris,
-      position: effectiveTargetIndex,
-    },
-    {
-      onSuccess: () => {
-        mutations.removeTracks.mutate({
-          providerId,
-          playlistId: sourcePlaylistId,
-          tracks: adjustedTracksWithPositions,
-        });
-      },
-    }
-  );
-
+  moveNonContiguousTracks(targetIndex, dragTracks, providerId, targetPlaylistId, context);
   return true;
 }
 
@@ -188,7 +172,6 @@ export function handleCrossPanelDrop(
   effectiveMode: 'copy' | 'move',
   sourceIndex: number,
   targetIndex: number,
-  _effectiveTargetIndex: number, // Unused - kept for API compatibility with handleSamePanelDrop
   dragTracks: Track[],
   dragTrackUris: string[],
   sourceProviderId: MusicProviderId,
@@ -223,8 +206,6 @@ export function handleCrossPanelDrop(
     }
 
     // Move within same playlist across panels
-    // IMPORTANT: Must use reorder API, not add+remove, because remove by URI
-    // would remove ALL occurrences including the newly added tracks
     const isContiguousSelection = isContiguousRange(dragTracks, orderedTracks);
 
     if (isContiguousSelection && dragTracks.length > 1) {
@@ -250,9 +231,10 @@ export function handleCrossPanelDrop(
         toIndex: targetIndex,
         rangeLength,
       });
+    } else if (dragTracks.length > 1) {
+      moveNonContiguousTracks(targetIndex, dragTracks, targetProviderId, targetPlaylistId, context);
     } else {
-      // Non-contiguous or single track: use reorder API for each track
-      logDebug('✅ REORDER cross-panel (single/non-contiguous):', dragTracks.map((t) => t.position), '→', targetIndex);
+      logDebug('✅ REORDER cross-panel (single):', dragTracks.map((t) => t.position), '→', targetIndex);
       // Use raw targetIndex - the optimistic update already handles the adjustment
       mutations.reorderTracks.mutate({
         providerId: targetProviderId,

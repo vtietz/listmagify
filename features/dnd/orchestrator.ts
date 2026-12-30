@@ -38,7 +38,7 @@ import { usePointerTracker } from '@shared/hooks/usePointerTracker';
 import { useContinuousAutoScroll } from './useAutoScrollEdge';
 import { useHydratedCompactMode } from '@features/split-editor/stores/useCompactModeStore';
 import { usePlayerStore } from '@features/player/hooks/usePlayerStore';
-import { useAddTracks, useRemoveTracks, useReorderTracks } from '@/lib/spotify/playlistMutations';
+import { useAddTracks, useMoveTracks, useRemoveTracks, useReorderTracks } from '@/lib/spotify/playlistMutations';
 import { usePendingActions } from '@features/split-editor/hooks/usePendingActions';
 import { TABLE_HEADER_HEIGHT, TABLE_HEADER_HEIGHT_COMPACT } from '@/components/split-editor/constants';
 import type { Track } from '@/lib/music-provider/types';
@@ -127,10 +127,11 @@ export function useDndOrchestrator(panels: PanelConfig[]): UseDndOrchestratorRet
   const addTracks = useAddTracks();
   const removeTracks = useRemoveTracks();
   const reorderTracks = useReorderTracks();
+  const moveTracks = useMoveTracks();
   const { enqueuePendingFromBrowseDrop } = usePendingActions();
 
   // Check if any mutations are pending
-  const isMutationPending = addTracks.isPending || removeTracks.isPending || reorderTracks.isPending;
+  const isMutationPending = [addTracks, removeTracks, reorderTracks, moveTracks].some((mutation) => mutation.isPending);
 
   // === Configuration ===
   const isCompact = useHydratedCompactMode();
@@ -303,7 +304,7 @@ export function useDndOrchestrator(panels: PanelConfig[]): UseDndOrchestratorRet
       panels,
       panelVirtualizersRef,
       pointerTracker: pointerTracker as DragEndContext['pointerTracker'],
-      mutations: { addTracks, removeTracks, reorderTracks } as unknown as DragEndContext['mutations'],
+      mutations: { addTracks, removeTracks, reorderTracks, moveTracks } as unknown as DragEndContext['mutations'],
       enqueuePendingFromBrowseDrop,
       getFinalDropPosition,
       getSelectedIndices,
@@ -316,6 +317,7 @@ export function useDndOrchestrator(panels: PanelConfig[]): UseDndOrchestratorRet
     addTracks,
     removeTracks,
     reorderTracks,
+    moveTracks,
     enqueuePendingFromBrowseDrop,
     getFinalDropPosition,
     getSelectedIndices,

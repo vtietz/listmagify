@@ -11,6 +11,35 @@ function jsonResponse(status: number, body: unknown = {}): Response {
 
 type Entry = { uri: string | null; addedAt: string };
 
+function readPage(entries: Entry[], params: URLSearchParams): Response {
+  const offset = Number(params.get('offset') ?? 0);
+  const limit = Number(params.get('limit') ?? 20);
+  if (limit > 50) {
+    return jsonResponse(400, { error: 'limit too large' });
+  }
+  const page = entries.slice(offset, offset + limit);
+  return jsonResponse(200, {
+    items: page.map((entry) => ({ added_at: entry.addedAt, item: entry.uri ? { uri: entry.uri } : null })),
+    total: entries.length,
+    next: offset + limit < entries.length ? `https://api.spotify.com/v1/playlists/pl1/items?offset=${offset + limit}&limit=${limit}` : null,
+  });
+}
+
+function applyWrite(entries: Entry[], method: string, body: any): Entry[] {
+  if (method === 'DELETE') {
+    const uris = new Set((body.items as Array<{ uri: string }>).map((item) => item.uri));
+    return entries.filter((entry) => !entry.uri || !uris.has(entry.uri));
+  }
+
+  const added = (body.uris as string[]).map((uri) => ({ uri, addedAt: 'now' }));
+  if (method === 'PUT') {
+    return added;
+  }
+
+  const position = typeof body.position === 'number' ? body.position : entries.length;
+  return [...entries.slice(0, position), ...added, ...entries.slice(position)];
+}
+
 /**
  * Minimal in-memory model of Spotify's /playlists/{id}/items endpoint
  * (Feb 2026 shape: `item` field, 50 items per page, DELETE removes every occurrence).
@@ -25,37 +54,21 @@ function createFakeSpotify(initialUris: Array<string | null>) {
     const method = init?.method ?? 'GET';
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
 
+    if (url.pathname.endsWith('/playlists/pl1')) {
+      return jsonResponse(200, { snapshot_id: `snap-${snapshot}` });
+    }
+
     if (!url.pathname.endsWith('/playlists/pl1/items')) {
       return jsonResponse(404, { error: `unexpected ${method} ${url.pathname}` });
     }
 
     if (method === 'GET') {
-      const offset = Number(url.searchParams.get('offset') ?? 0);
-      const limit = Number(url.searchParams.get('limit') ?? 20);
-      if (limit > 50) {
-        return jsonResponse(400, { error: 'limit too large' });
-      }
-      const page = entries.slice(offset, offset + limit);
-      return jsonResponse(200, {
-        items: page.map((entry) => ({ added_at: entry.addedAt, item: entry.uri ? { uri: entry.uri } : null })),
-        total: entries.length,
-        next: offset + limit < entries.length ? `https://api.spotify.com/v1/playlists/pl1/items?offset=${offset + limit}&limit=${limit}` : null,
-      });
+      return readPage(entries, url.searchParams);
     }
 
     writes.push({ method, body });
     snapshot += 1;
-
-    if (method === 'DELETE') {
-      const uris = new Set((body.items as Array<{ uri: string }>).map((item) => item.uri));
-      entries = entries.filter((entry) => !entry.uri || !uris.has(entry.uri));
-    } else if (method === 'POST') {
-      const added = (body.uris as string[]).map((uri) => ({ uri, addedAt: 'now' }));
-      const position = typeof body.position === 'number' ? body.position : entries.length;
-      entries.splice(position, 0, ...added);
-    } else if (method === 'PUT') {
-      entries = (body.uris as string[]).map((uri) => ({ uri, addedAt: 'now' }));
-    }
+    entries = applyWrite(entries, method, body);
 
     return jsonResponse(method === 'POST' ? 201 : 200, { snapshot_id: `snap-${snapshot}` });
   });
@@ -146,6 +159,16 @@ describe('spotify playlist items endpoints', () => {
 
     await expect(provider.getPlaylistTrackUris('pl1')).resolves.toEqual(initial);
     expect(fake.fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('lists every entry with the playlist version, keeping unavailable ones', async () => {
+    const fake = createFakeSpotify(['spotify:track:a', null, 'spotify:track:b']);
+    const provider = createProvider(fake.fetchImpl);
+
+    await expect(provider.getPlaylistEntries('pl1')).resolves.toEqual({
+      uris: ['spotify:track:a', null, 'spotify:track:b'],
+      snapshotId: 'snap-0',
+    });
   });
 
   it('replaces large playlists without ever leaving them empty', async () => {

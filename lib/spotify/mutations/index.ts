@@ -9,6 +9,7 @@
 export { useAddTracks } from './useAddTracks';
 export { useRemoveTracks } from './useRemoveTracks';
 export { useReorderTracks } from './useReorderTracks';
+export { useMoveTracks } from './useMoveTracks';
 export { useReorderAllTracks } from './useReorderAllTracks';
 export { useCreatePlaylist } from './useCreatePlaylist';
 export { useUpdatePlaylist } from './useUpdatePlaylist';
@@ -22,6 +23,7 @@ export type {
   AddTracksParams,
   RemoveTracksParams,
   ReorderTracksParams,
+  MoveTracksParams,
   ReorderAllTracksParams,
   TrackToRemove,
   MutationResponse,

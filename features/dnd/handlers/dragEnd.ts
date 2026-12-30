@@ -16,11 +16,8 @@ import {
   handleSamePanelDrop,
   handleCrossPanelDrop,
 } from '../services/mutations';
-import { computeAdjustedTargetIndex } from '../helpers';
 import {
   determineEffectiveMode,
-  shouldAdjustTargetIndex,
-  calculateEffectiveTargetIndex,
 } from '../services/operations';
 import { useBrowsePanelStore } from '@features/split-editor/browse/hooks/useBrowsePanelStore';
 import { toast } from '@/lib/ui/toast';
@@ -337,13 +334,6 @@ function handlePlaylistTrackDrop(
     dragTracksCount: dragTracks.length,
   });
 
-  const shouldAdjust = shouldAdjustTargetIndex(finalDropPosition, dragTracks.length);
-  const effectiveTargetIndex = calculateEffectiveTargetIndex(
-    targetIndex,
-    shouldAdjust,
-    () => computeAdjustedTargetIndex(targetIndex, dragTracks, orderedTracks, sourcePlaylistId, targetPlaylistId)
-  );
-
   const executionContext = preparePlaylistDropExecutionContext(
     ctx,
     sourcePanelId,
@@ -382,11 +372,9 @@ function handlePlaylistTrackDrop(
       executionContext.effectiveMode,
       sourceIndex,
       targetIndex,
-      effectiveTargetIndex,
       dragTracks,
       dragTrackUris,
       executionContext.sourceProviderId,
-      sourcePlaylistId,
       targetPlaylistId,
       dropContext
     );
@@ -397,7 +385,6 @@ function handlePlaylistTrackDrop(
     executionContext.effectiveMode,
     sourceIndex,
     targetIndex,
-    effectiveTargetIndex,
     dragTracks,
     dragTrackUris,
     executionContext.sourceProviderId,

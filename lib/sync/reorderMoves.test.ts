@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildReorderedIndices, planReorderMoves, type ReorderMove } from '@/lib/sync/reorderMoves';
+import { buildReorderedIndices, planMovesToTarget, planReorderMoves, type ReorderMove } from '@/lib/sync/reorderMoves';
 
 /** Applies moves with Spotify / TIDAL insert_before semantics. */
 function applyMoves<T>(items: T[], moves: ReorderMove[]): T[] {
@@ -57,5 +57,23 @@ describe('planReorderMoves', () => {
 
       expect(applyMoves(current, planReorderMoves(desired))).toEqual(desired);
     }
+  });
+});
+
+describe('planMovesToTarget', () => {
+  const items = ['a', 'b', 'c', 'd', 'e'];
+
+  it.each([
+    ['down', [0], 3, ['b', 'c', 'a', 'd', 'e']],
+    ['up', [4], 1, ['a', 'e', 'b', 'c', 'd']],
+    ['to the end', [0], 5, ['b', 'c', 'd', 'e', 'a']],
+    ['from both sides', [0, 1, 4], 3, ['c', 'a', 'b', 'e', 'd']],
+  ])('moves entries %s', (_label, positions, target, expected) => {
+    expect(applyMoves(items, planMovesToTarget(positions, target))).toEqual(expected);
+  });
+
+  it('skips entries that are already next to the target', () => {
+    expect(planMovesToTarget([2], 2)).toEqual([]);
+    expect(planMovesToTarget([1], 2)).toEqual([]);
   });
 });

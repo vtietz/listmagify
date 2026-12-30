@@ -249,6 +249,14 @@ export interface PositionedTrackRemoval {
   positions: number[];
 }
 
+/** Every entry replacePlaylistTracks would rewrite, in playlist order. */
+export interface PlaylistEntries {
+  /** `null` for unavailable entries that have no URI */
+  uris: Array<string | null>;
+  /** Version that is at most as new as `uris`, or null if the provider has none */
+  snapshotId: string | null;
+}
+
 /** Raised when a position-based removal no longer matches the playlist contents. */
 export class PlaylistPositionConflictError extends ProviderApiError {
   constructor(providerId: MusicProviderId) {
@@ -277,7 +285,9 @@ export interface MusicProvider {
   createPlaylist(payload: CreatePlaylistPayload): Promise<Playlist>;
   updatePlaylistDetails(playlistId: string, payload: UpdatePlaylistPayload): Promise<void>;
   deletePlaylist(playlistId: string): Promise<void>;
+  /** Track URIs only: unavailable entries are left out, so indices are not positions. */
   getPlaylistTrackUris(playlistId: string): Promise<string[]>;
+  getPlaylistEntries(playlistId: string): Promise<PlaylistEntries>;
   replacePlaylistTracks(playlistId: string, trackUris: string[]): Promise<{ snapshotId: string }>;
   removePlaylistTracks(playlistId: string, trackUris: string[]): Promise<{ snapshotId: string }>;
   /**

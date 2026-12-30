@@ -2,6 +2,7 @@ import {
   PlaylistPositionConflictError,
   ProviderApiError,
   type AddTracksPayload,
+  type PlaylistEntries,
   type PositionedTrackRemoval,
 } from '@/lib/music-provider/types';
 import {
@@ -11,7 +12,7 @@ import {
   throwProviderError,
   type SpotifyProviderDependencies,
 } from '@/lib/music-provider/spotify/http';
-import { PLAYLIST_ITEMS_PAGE_LIMIT, playlistItemsPath } from '@/lib/music-provider/spotify/mappers';
+import { PLAYLIST_ITEMS_PAGE_LIMIT, playlistItemsPath, requireSnapshotId } from '@/lib/music-provider/spotify/mappers';
 
 type ResolvedSpotifyDependencies = Required<SpotifyProviderDependencies>;
 
@@ -62,6 +63,24 @@ function parseEntryPage(raw: any): { uris: Array<string | null>; total: number |
     uris: items.map(entryUri),
     total: typeof raw?.total === 'number' ? raw.total : null,
   };
+}
+
+/**
+ * Fetches the playlist version and then its entries. A change in between makes the
+ * entries newer than the snapshot, never the other way round.
+ */
+export async function fetchPlaylistEntries(
+  playlistId: string,
+  deps: ResolvedSpotifyDependencies
+): Promise<PlaylistEntries> {
+  const path = `/playlists/${encodeURIComponent(playlistId)}?fields=snapshot_id`;
+  const response = await executeWithSession(path, { method: 'GET' }, undefined, deps);
+  if (!response.ok) {
+    throwProviderError(response, await readErrorText(response), 'getPlaylistEntries');
+  }
+
+  const { snapshotId } = await requireSnapshotId(response, 'getPlaylistEntries');
+  return { snapshotId, uris: await fetchPlaylistEntryUris(playlistId, deps) };
 }
 
 /**

@@ -23,6 +23,7 @@ import { AddToPlaylistDialog } from '@/components/playlist/AddToPlaylistDialog';
 import { ConfirmHiddenDialog, DuplicateWarningDialog } from './AddToMarkedDialogs';
 import { cn } from '@/lib/utils';
 import { useState, useCallback, useMemo } from 'react';
+import { planMovesToTarget } from '@/lib/sync/reorderMoves';
 import { toast } from '@/lib/ui/toast';
 import type { MusicProviderId } from '@/lib/music-provider/types';
 import type { TrackPayload } from '@features/dnd/model/types';
@@ -258,26 +259,22 @@ async function moveExistingTracksInPlaylist(params: {
   targetPosition: number;
   reorderTracksMutation: ReturnType<typeof useReorderTracks>;
 }): Promise<number> {
-  let movedCount = 0;
+  const moves = planMovesToTarget(
+    params.existingPositions.map(({ position }) => position),
+    params.targetPosition,
+  );
 
-  for (const { position: fromIndex } of params.existingPositions) {
-    const effectiveTarget = fromIndex < params.targetPosition ? params.targetPosition - 1 : params.targetPosition;
-
-    if (fromIndex === effectiveTarget) {
-      continue;
-    }
-
+  for (const { fromIndex, toIndex } of moves) {
     await params.reorderTracksMutation.mutateAsync({
       playlistId: params.playlistId,
       providerId: params.providerId,
       fromIndex,
-      toIndex: effectiveTarget,
+      toIndex,
       rangeLength: 1,
     });
-    movedCount++;
   }
 
-  return movedCount;
+  return moves.length;
 }
 
 function findDuplicateResult(

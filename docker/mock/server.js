@@ -143,7 +143,7 @@ app.get('/v1/me/playlists', (req, res) => {
 app.get('/v1/playlists/:id', (req, res) => {
   try {
     const playlist = loadFixture(`playlist-${req.params.id}`);
-    res.json(playlist);
+    res.json({ snapshot_id: `mock-snapshot-${req.params.id}`, ...playlist });
   } catch (_err) {
     res.status(404).json({ error: { status: 404, message: 'Playlist not found' } });
   }

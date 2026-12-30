@@ -2,6 +2,7 @@ import {
   PlaylistPositionConflictError,
   ProviderApiError,
   type AddTracksPayload,
+  type PlaylistEntries,
   type PositionedTrackRemoval,
   type CreatePlaylistPayload,
   type CurrentUserResult,
@@ -379,6 +380,11 @@ export function createTidalProvider(dependencies: TidalProviderDependencies = {}
     async getPlaylistTrackUris(playlistId: string): Promise<string[]> {
       const references = await transport.fetchAllPlaylistItemReferences(playlistId);
       return references.filter((reference) => reference.type === 'tracks').map((reference) => toTrackUri(reference.id));
+    },
+
+    // Videos are left out because replacePlaylistTracks does not touch them.
+    async getPlaylistEntries(playlistId: string): Promise<PlaylistEntries> {
+      return { uris: await this.getPlaylistTrackUris(playlistId), snapshotId: null };
     },
 
     async replacePlaylistTracks(playlistId: string, trackUris: string[]): Promise<{ snapshotId: string }> {

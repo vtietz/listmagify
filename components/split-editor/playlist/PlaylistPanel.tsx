@@ -387,6 +387,7 @@ function PlaylistPanelBody({
           open={state.saveOrderDialogOpen}
           onOpenChange={state.setSaveOrderDialogOpen}
           moveCount={state.movePlan?.totalMoves ?? 0}
+          unreplaceableCount={state.unreplaceableCount}
           onReplace={state.handleSaveWithReplace}
           onPreserveDates={state.handleSaveWithPreserveDates}
         />

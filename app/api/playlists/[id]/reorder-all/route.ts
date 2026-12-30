@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth/requireAuth";
 import { getMusicProviderHintFromRequest, resolveMusicProviderFromRequest } from '@/app/api/_shared/provider';
 import { noteSmartSyncPlaylistEdited } from '@/lib/sync/syncSchedule';
 import { ProviderApiError } from '@/lib/music-provider/types';
+import { replacePlaylistOrder } from '@/lib/services/playlistOrderService';
 import { mapApiErrorToProviderAuthError, toProviderAuthErrorResponse } from '@/lib/api/errorHandler';
 
 type ReorderAllInput = {
@@ -88,7 +89,11 @@ function mapReorderAllThrownError(error: unknown): NextResponse {
  * This replaces the entire playlist track order with the new URIs order.
  * 
  * Providers write in batches (e.g. Spotify: PUT replaces with the first 100,
- * then POST appends the rest), so the playlist is never left empty in between.
+ * then POST appends the rest).
+ *
+ * Returns 409 without writing when trackUris is not a reordering of the playlist's
+ * current tracks, and 422 when the playlist holds entries that cannot be re-added,
+ * because replacing would then lose or resurrect tracks.
  * 
  * Body: { trackUris: string[] }
  * Returns: { snapshotId: string } on success
@@ -107,7 +112,7 @@ export async function PUT(
     }
 
     const { playlistId, trackUris } = parsedInput;
-    const reordered = await provider.replacePlaylistTracks(playlistId, trackUris);
+    const reordered = await replacePlaylistOrder({ provider, providerId, playlistId }, trackUris);
     noteSmartSyncPlaylistEdited(providerId, playlistId);
     return NextResponse.json({ snapshotId: reordered.snapshotId });
   } catch (error) {
