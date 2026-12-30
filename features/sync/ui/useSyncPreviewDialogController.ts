@@ -28,6 +28,47 @@ type UpdatePreviewSessionRun = (previewKey: string, run: SyncPreviewRun) => void
 type CompletePreviewSession = (previewKey: string, result: SyncPreviewResult, run: SyncPreviewRun | null) => void;
 type FailPreviewSession = (previewKey: string, message: string, run: SyncPreviewRun | null) => void;
 type ClosePreview = () => void;
+type PreviewConfig = SyncPreviewSession['config'];
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message.trim().length > 0 ? error.message : fallback;
+}
+
+function usePreviewPlaylistNames(previewConfig: PreviewConfig | null) {
+  const sourcePlaylistName = usePlaylistName(
+    previewConfig?.sourceProvider ?? DEFAULT_MUSIC_PROVIDER_ID,
+    previewConfig?.sourcePlaylistId ?? '',
+  );
+  const targetPlaylistName = usePlaylistName(
+    previewConfig?.targetProvider ?? DEFAULT_MUSIC_PROVIDER_ID,
+    previewConfig?.targetPlaylistId ?? '',
+  );
+  return { sourcePlaylistName, targetPlaylistName };
+}
+
+/** The live preview request wins; the stored session covers a reopened dialog. */
+function derivePreviewState(
+  preview: ReturnType<typeof useSyncPreview>,
+  previewSession: SyncPreviewSession | null,
+) {
+  return {
+    isPreviewLoading: preview.isPending || previewSession?.status === 'running',
+    isPreviewError: preview.isError || previewSession?.status === 'failed',
+    previewErrorMessage: getPreviewErrorMessage(preview.isError, preview.error, previewSession),
+    rawPreviewData: preview.data ?? previewSession?.result ?? null,
+    previewRun: preview.previewRun ?? previewSession?.run ?? null,
+  };
+}
+
+function deriveApplyError(
+  apply: ReturnType<typeof useSyncApply>,
+  previewSession: SyncPreviewSession | null,
+) {
+  return {
+    hasApplyError: apply.isError || !!previewSession?.applyErrorMessage,
+    applyErrorMessage: buildApplyErrorMessage(apply.isError ? apply.error : null, previewSession),
+  };
+}
 
 function usePreviewTicker(isPreviewLoading: boolean, setElapsedSeconds: (updater: (prev: number) => number) => void): void {
   useEffect(() => {
@@ -166,10 +207,11 @@ function usePreviewStatusPolling(params: {
       } catch (error) {
         if (cancelled) return;
 
-        const message = error instanceof Error && error.message.trim().length > 0
-          ? error.message
-          : 'Failed to refresh preview status.';
-        failPreviewSession(previewKey, message, previewSession.run);
+        failPreviewSession(
+          previewKey,
+          getErrorMessage(error, 'Failed to refresh preview status.'),
+          previewSession.run,
+        );
       }
     };
 
@@ -196,7 +238,7 @@ function usePreviewStatusPolling(params: {
 async function cancelPreviewRun(params: {
   preview: ReturnType<typeof useSyncPreview>;
   previewRunId: string | undefined;
-  previewSessionRun: SyncPreviewRun | null | undefined;
+  previewSessionRun: SyncPreviewRun | null;
   previewKey: string | null;
   failPreviewSession: FailPreviewSession;
   closePreview: ClosePreview;
@@ -210,7 +252,7 @@ async function cancelPreviewRun(params: {
   }
 
   if (previewKey) {
-    failPreviewSession(previewKey, 'Preview canceled by user.', previewSessionRun ?? null);
+    failPreviewSession(previewKey, 'Preview canceled by user.', previewSessionRun);
   }
 
   closePreview();
@@ -239,14 +281,7 @@ export function useSyncPreviewDialogController() {
   const previewKey = previewConfig ? buildPreviewKey(previewConfig) : null;
   const previewSession = useSyncDialogStore((s) => (previewKey ? s.previewSessions[previewKey] ?? null : null));
 
-  const sourcePlaylistName = usePlaylistName(
-    previewConfig?.sourceProvider ?? DEFAULT_MUSIC_PROVIDER_ID,
-    previewConfig?.sourcePlaylistId ?? '',
-  );
-  const targetPlaylistName = usePlaylistName(
-    previewConfig?.targetProvider ?? DEFAULT_MUSIC_PROVIDER_ID,
-    previewConfig?.targetPlaylistId ?? '',
-  );
+  const { sourcePlaylistName, targetPlaylistName } = usePreviewPlaylistNames(previewConfig);
 
   const preview = useSyncPreview();
   const apply = useSyncApply();
@@ -311,23 +346,24 @@ export function useSyncPreviewDialogController() {
     triggerPreview();
   }, [isPreviewOpen, previewConfig, previewKey, preview.isPending, previewSession, triggerPreview]);
 
-  const isPreviewLoading = preview.isPending || previewSession?.status === 'running';
+  const {
+    isPreviewLoading,
+    isPreviewError,
+    previewErrorMessage,
+    rawPreviewData,
+    previewRun,
+  } = derivePreviewState(preview, previewSession);
+  const { hasApplyError, applyErrorMessage } = deriveApplyError(apply, previewSession);
   usePreviewTicker(isPreviewLoading, setElapsedSeconds);
 
-  const rawPreviewData = preview.data ?? previewSession?.result ?? null;
   const previewData = useMemo(
     () => (rawPreviewData
       ? { ...rawPreviewData, plan: applyResolutionsToPlan(rawPreviewData.plan, manual.resolutions) }
       : null),
     [rawPreviewData, manual.resolutions],
   );
-  const previewRun = preview.previewRun ?? previewSession?.run ?? null;
-  const isPreviewError = preview.isError || previewSession?.status === 'failed';
-  const previewErrorMessage = getPreviewErrorMessage(preview.isError, preview.error, previewSession);
-  const applyErrorMessage = apply.isError
-    ? buildApplyErrorMessage(apply.error, previewSession)
-    : buildApplyErrorMessage(null, previewSession);
-  const hasApplyError = apply.isError || !!previewSession?.applyErrorMessage;
+  const previewRunId = previewRun?.id;
+  const previewSessionRun = previewSession?.run ?? null;
 
   const handleCancelPreview = useCallback(() => {
     setIsCancelConfirmOpen(true);
@@ -342,18 +378,15 @@ export function useSyncPreviewDialogController() {
     try {
       await cancelPreviewRun({
         preview,
-        previewRunId: previewRun?.id ?? previewSession?.run?.id,
-        previewSessionRun: previewSession?.run,
+        previewRunId,
+        previewSessionRun,
         previewKey,
         failPreviewSession,
         closePreview,
       });
     } catch (error) {
-      const message = error instanceof Error && error.message.trim().length > 0
-        ? error.message
-        : 'Failed to cancel preview.';
       if (previewKey) {
-        failPreviewSession(previewKey, message, previewSession?.run ?? null);
+        failPreviewSession(previewKey, getErrorMessage(error, 'Failed to cancel preview.'), previewSessionRun);
       }
     } finally {
       setIsCancelingPreview(false);
@@ -362,8 +395,8 @@ export function useSyncPreviewDialogController() {
     isPreviewLoading,
     isCancelingPreview,
     preview,
-    previewRun?.id,
-    previewSession?.run,
+    previewRunId,
+    previewSessionRun,
     previewKey,
     failPreviewSession,
     closePreview,
@@ -381,10 +414,7 @@ export function useSyncPreviewDialogController() {
   const handleApplyError = useCallback((error: unknown) => {
     if (!previewKey) return;
 
-    const message = error instanceof Error && error.message.trim().length > 0
-      ? error.message
-      : 'Sync failed while applying changes.';
-    setPreviewSessionApplyError(previewKey, message);
+    setPreviewSessionApplyError(previewKey, getErrorMessage(error, 'Sync failed while applying changes.'));
   }, [previewKey, setPreviewSessionApplyError]);
 
   const handleApply = useCallback(() => {
