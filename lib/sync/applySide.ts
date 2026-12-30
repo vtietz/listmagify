@@ -6,7 +6,7 @@ import type { SyncDiffItem, UnresolvedTrackInfo } from '@/lib/sync/types';
 import { createSyncMaterializeAdapter } from '@/lib/sync/materializeAdapter';
 import { isLikedSongsPlaylist } from '@/lib/sync/likedSongs';
 import { applyBatchedLikedAdds, applyBatchedLikedRemoves } from '@/lib/sync/applyLikedTracks';
-import { requiresLikedTracksVerification, supportsInPlaceReorder } from '@/lib/music-provider/capabilities';
+import { requiresLikedTracksVerification } from '@/lib/music-provider/capabilities';
 import { isReAddableUri } from '@/lib/music-provider/playlistEntries';
 import { buildReorderedIndices, planReorderMoves } from '@/lib/sync/reorderMoves';
 
@@ -324,9 +324,16 @@ async function reorderPlaylist(
     .filter((uri) => isReAddableUri(uri, providerId));
   const canReplace = replacementUris.length === entries.length;
 
+  if (canReplace && provider.applyPlaylistOrder) {
+    await provider.applyPlaylistOrder(playlistId, {
+      expectedUris: entries.filter((uri): uri is string => uri !== null),
+      order: desiredIndices,
+    });
+    return;
+  }
+
   if (
-    supportsInPlaceReorder(providerId)
-    && (moves.length <= MAX_REORDER_MOVES || !canReplace)
+    (moves.length <= MAX_REORDER_MOVES || !canReplace)
     && await listsEveryPlaylistEntry(provider, playlistId, entries.length)
   ) {
     console.debug('[sync/apply] reordering playlist in place', {

@@ -3,6 +3,7 @@ import {
   ProviderApiError,
   type AddTracksPayload,
   type PlaylistEntries,
+  type PlaylistOrder,
   type PositionedTrackRemoval,
   type CreatePlaylistPayload,
   type CurrentUserResult,
@@ -25,8 +26,6 @@ import {
   type UpdatePlaylistPayload,
 } from '@/lib/music-provider/types';
 import {
-  applyReorderToTrackUris,
-  buildNativeReorderPayload,
   buildIncludedIndex,
   buildJsonApiDataPayload,
   buildSearchPath,
@@ -40,6 +39,14 @@ import {
   type JsonApiResource,
 } from '@/lib/music-provider/tidal/jsonApi';
 import {
+  applyTrackOrder,
+  pickInOrder,
+  moveItems,
+  planRangeMove,
+  toTrackItems,
+} from '@/lib/music-provider/tidal/playlistOrder';
+import {
+  applyReorder,
   mapPlaylistResource,
   mapTrackListDocument,
   mapArtistListDocument,
@@ -51,17 +58,13 @@ import { getUserPlaylistsPage } from '@/lib/music-provider/tidal/userPlaylists';
 import { getLikedTracksPage } from '@/lib/music-provider/tidal/likedTracks';
 import {
   DEFAULT_PROVIDER_ID,
-  NATIVE_REORDER_FALLBACK_STATUSES,
   PLAYLIST_RELATIONSHIP_MAX_BATCH_SIZE,
-  appendPlaylistTracks,
-  restoreMissingTracks,
+  addPlaylistTracks,
+  rewritePlaylistTracks,
   deletePlaylistTrackItems,
   fetchAllUserCollectionTrackIds,
-  isNativeReorderEnabled,
-  logReorderDebug,
   makeSnapshotId,
   mapContainsTracksResult,
-  redactId,
   throwProviderError,
   toRelationArray,
   unsupported,
@@ -389,24 +392,21 @@ export function createTidalProvider(dependencies: TidalProviderDependencies = {}
     },
 
     async replacePlaylistTracks(playlistId: string, trackUris: string[]): Promise<{ snapshotId: string }> {
-      const trackIds = trackUris.map(fromTrackUri);
-      const existingReferences = await transport.fetchAllPlaylistItemReferences(playlistId);
-      const removable = existingReferences
-        .filter(
-          (reference): reference is { id: string; type: string; itemId: string } =>
-            reference.type === 'tracks' && typeof reference.itemId === 'string',
-        )
-        .map((reference) => ({ id: reference.id, type: 'tracks' as const, meta: { itemId: reference.itemId } }));
+      const tracks = toTrackItems(await transport.fetchAllPlaylistItemReferences(playlistId));
+      await rewritePlaylistTracks(transport, playlistId, tracks, trackUris.map(fromTrackUri));
+      return { snapshotId: makeSnapshotId() };
+    },
 
-      // TIDAL has no atomic replace, so a failure in between would leave tracks missing.
-      try {
-        await deletePlaylistTrackItems(transport, playlistId, removable, 'replacePlaylistTracks');
-        await appendPlaylistTracks(transport, playlistId, trackIds);
-      } catch (error) {
-        await restoreMissingTracks(transport, playlistId, removable.map((item) => item.id), error);
-        throw error;
+    async applyPlaylistOrder(playlistId: string, { expectedUris, order }: PlaylistOrder): Promise<{ snapshotId: string }> {
+      const tracks = toTrackItems(await transport.fetchAllPlaylistItemReferences(playlistId));
+      const desired = pickInOrder(tracks, expectedUris.map(fromTrackUri), order);
+      if (!desired) {
+        throw new PlaylistPositionConflictError(DEFAULT_PROVIDER_ID);
       }
 
+      if (!await applyTrackOrder(transport, playlistId, tracks, desired)) {
+        await rewritePlaylistTracks(transport, playlistId, tracks, desired.map(({ id }) => id));
+      }
       return { snapshotId: makeSnapshotId() };
     },
 
@@ -473,36 +473,13 @@ export function createTidalProvider(dependencies: TidalProviderDependencies = {}
         return { snapshotId: makeSnapshotId() };
       }
 
+      let positionBefore: string | undefined;
       if (typeof payload.position === 'number') {
-        const existingTrackUris = await this.getPlaylistTrackUris(payload.playlistId);
-        const boundedPosition = Math.max(0, Math.min(payload.position, existingTrackUris.length));
-
-        console.debug('[tidal/provider.addTracks][trace]', {
-          playlistId: payload.playlistId,
-          requestPosition: payload.position,
-          boundedPosition,
-          existingCount: existingTrackUris.length,
-          addCount: payload.trackUris.length,
-        });
-
-        const nextTrackUris = [...existingTrackUris];
-        nextTrackUris.splice(boundedPosition, 0, ...payload.trackUris);
-
-        console.debug('[tidal/provider.addTracks][trace]', {
-          playlistId: payload.playlistId,
-          resultingCount: nextTrackUris.length,
-          resultingWindow: nextTrackUris
-            .slice(Math.max(0, boundedPosition - 2), Math.min(nextTrackUris.length, boundedPosition + payload.trackUris.length + 2))
-            .map((uri) => {
-              const tail = uri.split(':').pop() ?? uri;
-              return tail.length > 12 ? `${tail.slice(0, 4)}…${tail.slice(-4)}` : tail;
-            }),
-        });
-
-        return this.replacePlaylistTracks(payload.playlistId, nextTrackUris);
+        const tracks = toTrackItems(await transport.fetchAllPlaylistItemReferences(payload.playlistId));
+        positionBefore = tracks[Math.max(0, payload.position)]?.itemId;
       }
 
-      await appendPlaylistTracks(transport, payload.playlistId, trackIds);
+      await addPlaylistTracks(transport, payload.playlistId, trackIds, positionBefore);
       return { snapshotId: makeSnapshotId() };
     },
 
@@ -511,54 +488,24 @@ export function createTidalProvider(dependencies: TidalProviderDependencies = {}
       const { fromIndex, toIndex } = payload;
 
       const allReferences = await transport.fetchAllPlaylistItemReferences(payload.playlistId);
-      // Client positions count track entries only (see mapTrackListDocument).
-      const trackReferences = allReferences.filter((reference) => reference.type === 'tracks');
+      const tracks = toTrackItems(allReferences);
 
-      if (fromIndex < 0 || fromIndex >= trackReferences.length || toIndex < 0 || toIndex > trackReferences.length) {
+      if (fromIndex < 0 || fromIndex >= tracks.length || toIndex < 0 || toIndex > tracks.length) {
         throw new ProviderApiError('reorderTracks failed: invalid indexes', 400, DEFAULT_PROVIDER_ID);
       }
 
-      const movedLength = Math.min(rangeLength, trackReferences.length - fromIndex);
-      if (movedLength <= 0) {
+      const movedLength = Math.min(rangeLength, tracks.length - fromIndex);
+      const moves = planRangeMove(tracks, fromIndex, toIndex, movedLength);
+      if (moves.length === 0 || await moveItems(transport, payload.playlistId, moves)) {
         return { snapshotId: makeSnapshotId() };
       }
 
-      // Rejects playlists with videos: rewriting the tracks would move all videos to the front.
-      const fallbackReplace = async (): Promise<{ snapshotId: string }> => {
-        const reorderedTrackUris = applyReorderToTrackUris(allReferences, fromIndex, toIndex, movedLength, DEFAULT_PROVIDER_ID);
-        return this.replacePlaylistTracks(payload.playlistId, reorderedTrackUris);
-      };
-
-      if (!isNativeReorderEnabled()) {
-        return fallbackReplace();
+      // Rewriting the tracks would move all videos to the front.
+      if (allReferences.length !== tracks.length) {
+        throw new ProviderApiError('reorderTracks failed: fallback supports track items only', 501, DEFAULT_PROVIDER_ID);
       }
-
-      const nativePlan = buildNativeReorderPayload(trackReferences, fromIndex, toIndex, movedLength, DEFAULT_PROVIDER_ID);
-      if (nativePlan.payload.data.length === 0) {
-        return { snapshotId: makeSnapshotId() };
-      }
-
-      logReorderDebug('native patch payload', {
-        playlistId: redactId(payload.playlistId),
-        movedItemIds: nativePlan.movedItemIds.map(redactId),
-        positionBefore: nativePlan.anchorItemId ? redactId(nativePlan.anchorItemId) : null,
-      });
-
-      const path = `/playlists/${encodeURIComponent(payload.playlistId)}/relationships/items`;
-      const response = await transport.executeWithSession(
-        path,
-        { method: 'PATCH', body: JSON.stringify(nativePlan.payload) },
-        undefined,
-      );
-
-      if (!response.ok) {
-        if (NATIVE_REORDER_FALLBACK_STATUSES.has(response.status)) {
-          return fallbackReplace();
-        }
-
-        throwProviderError(response, await readJsonApiErrorDetails(response), 'reorderTracks');
-      }
-
+      const reordered = applyReorder(tracks, fromIndex, toIndex, movedLength);
+      await rewritePlaylistTracks(transport, payload.playlistId, tracks, reordered.map(({ id }) => id));
       return { snapshotId: makeSnapshotId() };
     },
 

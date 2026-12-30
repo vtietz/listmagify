@@ -9,8 +9,12 @@ import { mapApiErrorToProviderAuthError, toProviderAuthErrorResponse } from '@/l
 type ReorderAllInput = {
   playlistId: string;
   trackUris: string[];
+  positions?: number[];
 };
 
+function isPositionList(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every((position) => Number.isInteger(position) && position >= 0);
+}
 
 async function parseReorderAllInput(
   request: NextRequest,
@@ -23,7 +27,7 @@ async function parseReorderAllInput(
   }
 
   const body = await request.json().catch(() => ({}));
-  const { trackUris } = body;
+  const { trackUris, positions } = body;
 
   if (!Array.isArray(trackUris) || trackUris.length === 0) {
     return NextResponse.json(
@@ -52,7 +56,11 @@ async function parseReorderAllInput(
     );
   }
 
-  return { playlistId, trackUris };
+  if (positions !== undefined && !isPositionList(positions)) {
+    return NextResponse.json({ error: "positions must be an array of non-negative integers" }, { status: 400 });
+  }
+
+  return { playlistId, trackUris, ...(positions ? { positions } : {}) };
 }
 
 function mapReorderAllThrownError(error: unknown): NextResponse {
@@ -86,16 +94,17 @@ function mapReorderAllThrownError(error: unknown): NextResponse {
  * PUT /api/playlists/[id]/reorder-all
  * 
  * Reorders all tracks in a playlist to match the provided order.
- * This replaces the entire playlist track order with the new URIs order.
- * 
- * Providers write in batches (e.g. Spotify: PUT replaces with the first 100,
- * then POST appends the rest).
+ * Providers that can move entries in few requests do so; the others replace the
+ * contents in batches (e.g. Spotify: PUT with the first 100, then POST the rest).
  *
  * Returns 409 without writing when trackUris is not a reordering of the playlist's
  * current tracks, and 422 when the playlist holds entries that cannot be re-added,
  * because replacing would then lose or resurrect tracks.
  * 
- * Body: { trackUris: string[] }
+ * With `positions` (the current position of each track), duplicates are told apart
+ * and 409 is also returned when the current order is no longer the one the client saw.
+ *
+ * Body: { trackUris: string[], positions?: number[] }
  * Returns: { snapshotId: string } on success
  */
 export async function PUT(
@@ -111,8 +120,8 @@ export async function PUT(
       return parsedInput;
     }
 
-    const { playlistId, trackUris } = parsedInput;
-    const reordered = await replacePlaylistOrder({ provider, providerId, playlistId }, trackUris);
+    const { playlistId, trackUris, positions } = parsedInput;
+    const reordered = await replacePlaylistOrder({ provider, providerId, playlistId }, trackUris, positions);
     noteSmartSyncPlaylistEdited(providerId, playlistId);
     return NextResponse.json({ snapshotId: reordered.snapshotId });
   } catch (error) {

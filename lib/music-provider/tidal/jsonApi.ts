@@ -1,5 +1,3 @@
-import { ProviderApiError } from '@/lib/music-provider/types';
-
 export type JsonApiIdentifier = {
   id: string;
   type: string;
@@ -146,95 +144,6 @@ export async function readJsonApiErrorDetails(response: Response): Promise<strin
   }
 
   return response.text().catch(() => '');
-}
-
-type ReorderableReference = {
-  id: string;
-  type: 'tracks' | 'videos';
-  itemId: string;
-};
-
-function toReorderableReference(reference: { id: string; type: string; itemId?: string }, providerId: 'tidal'): ReorderableReference {
-  const normalizedType = reference.type === 'videos' ? 'videos' : 'tracks';
-  if (typeof reference.itemId !== 'string' || reference.itemId.length === 0) {
-    throw new ProviderApiError('reorderTracks failed: missing TIDAL itemId', 400, providerId);
-  }
-
-  return {
-    id: reference.id,
-    type: normalizedType,
-    itemId: reference.itemId,
-  };
-}
-
-export function buildNativeReorderPayload(
-  allReferences: Array<{ id: string; type: string; itemId?: string }>,
-  fromIndex: number,
-  toIndex: number,
-  rangeLength: number,
-  providerId: 'tidal',
-): {
-  payload: {
-    data: Array<{ id: string; type: 'tracks' | 'videos'; meta: { itemId: string } }>;
-    meta: { positionBefore: string | null };
-  };
-  movedItemIds: string[];
-  anchorItemId: string | null;
-} {
-  const moved = allReferences.slice(fromIndex, fromIndex + rangeLength).map((reference) => toReorderableReference(reference, providerId));
-  if (moved.length === 0) {
-    return {
-      payload: {
-        data: [],
-        meta: { positionBefore: null },
-      },
-      movedItemIds: [],
-      anchorItemId: null,
-    };
-  }
-
-  const remaining = allReferences
-    .filter((_, index) => index < fromIndex || index >= fromIndex + rangeLength)
-    .map((reference) => toReorderableReference(reference, providerId));
-
-  const effectiveTarget = toIndex > fromIndex ? toIndex - moved.length : toIndex;
-  const anchorItemId = effectiveTarget < remaining.length ? remaining[effectiveTarget]!.itemId : null;
-
-  return {
-    payload: {
-      data: moved.map((reference) => ({
-        id: reference.id,
-        type: reference.type,
-        meta: { itemId: reference.itemId },
-      })),
-      meta: { positionBefore: anchorItemId },
-    },
-    movedItemIds: moved.map((reference) => reference.itemId),
-    anchorItemId,
-  };
-}
-
-export function applyReorderToTrackUris(
-  allReferences: Array<{ id: string; type: string }>,
-  fromIndex: number,
-  toIndex: number,
-  rangeLength: number,
-  providerId: 'tidal',
-): string[] {
-  if (allReferences.some((reference) => reference.type !== 'tracks')) {
-    throw new ProviderApiError('reorderTracks failed: fallback supports track items only', 501, providerId);
-  }
-
-  const trackUris = allReferences.map((reference) => toTrackUri(reference.id));
-  const moved = trackUris.slice(fromIndex, fromIndex + rangeLength);
-  if (moved.length === 0) {
-    return trackUris;
-  }
-
-  const remaining = trackUris.filter((_, index) => index < fromIndex || index >= fromIndex + rangeLength);
-  const effectiveTarget = toIndex > fromIndex ? toIndex - moved.length : toIndex;
-  remaining.splice(effectiveTarget, 0, ...moved);
-  return remaining;
 }
 
 function toIdentifierArray(relationship?: JsonApiRelationship): JsonApiIdentifier[] {

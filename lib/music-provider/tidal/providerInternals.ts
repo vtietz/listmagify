@@ -4,10 +4,10 @@ import { createTidalTransport } from '@/lib/music-provider/tidal/transport';
 
 export const DEFAULT_PROVIDER_ID = 'tidal';
 export const PLAYLIST_RELATIONSHIP_MAX_BATCH_SIZE = 20;
-export const NATIVE_REORDER_FALLBACK_STATUSES = new Set([404, 405, 501]);
 
+/** Off switch: with TIDAL_NATIVE_REORDER=0, order changes rewrite the whole playlist. */
 export function isNativeReorderEnabled(): boolean {
-  return process.env.TIDAL_NATIVE_REORDER === '1';
+  return process.env.TIDAL_NATIVE_REORDER !== '0';
 }
 
 function isTidalReorderDebugEnabled(): boolean {
@@ -100,10 +100,12 @@ export function mapContainsTracksResult(inputIds: string[], foundIds: ReadonlySe
   return inputIds.map((id) => foundIds.has(fromTrackUri(id)));
 }
 
-export async function appendPlaylistTracks(
+/** Adds the tracks in front of the item `positionBefore`, or at the end without one. */
+export async function addPlaylistTracks(
   transport: ReturnType<typeof createTidalTransport>,
   playlistId: string,
   trackIds: string[],
+  positionBefore?: string,
 ): Promise<void> {
   const path = `/playlists/${encodeURIComponent(playlistId)}/relationships/items`;
 
@@ -113,13 +115,16 @@ export async function appendPlaylistTracks(
       path,
       {
         method: 'POST',
-        body: JSON.stringify({ data: batch.map((trackId) => ({ id: trackId, type: 'tracks' })) }),
+        body: JSON.stringify({
+          data: batch.map((trackId) => ({ id: trackId, type: 'tracks' })),
+          ...(positionBefore ? { meta: { positionBefore } } : {}),
+        }),
       },
       undefined,
     );
 
     if (!response.ok) {
-      throwProviderError(response, await readJsonApiErrorDetails(response), 'appendPlaylistTracks');
+      throwProviderError(response, await readJsonApiErrorDetails(response), 'addPlaylistTracks');
     }
   }
 }
@@ -167,7 +172,7 @@ function findMissingIds(originalIds: string[], presentIds: string[]): string[] {
  *
  * @throws ProviderApiError naming the number of lost tracks if they cannot be restored
  */
-export async function restoreMissingTracks(
+async function restoreMissingTracks(
   transport: ReturnType<typeof createTidalTransport>,
   playlistId: string,
   originalIds: string[],
@@ -180,7 +185,7 @@ export async function restoreMissingTracks(
       originalIds,
       present.filter((reference) => reference.type === 'tracks').map((reference) => reference.id),
     );
-    await appendPlaylistTracks(transport, playlistId, missingIds);
+    await addPlaylistTracks(transport, playlistId, missingIds);
   } catch (error) {
     console.error('[tidal] failed to restore tracks after an incomplete rewrite', {
       playlistId,
@@ -193,5 +198,27 @@ export async function restoreMissingTracks(
       cause instanceof ProviderApiError ? cause.status : 500,
       'tidal',
     );
+  }
+}
+
+/**
+ * Removes all tracks and adds `trackIds`. Resets "added at" dates and moves videos to
+ * the front, so it is only for changes that moving items cannot make.
+ */
+export async function rewritePlaylistTracks(
+  transport: ReturnType<typeof createTidalTransport>,
+  playlistId: string,
+  tracks: ReadonlyArray<{ id: string; itemId: string }>,
+  trackIds: string[],
+): Promise<void> {
+  const removable = tracks.map(({ id, itemId }) => ({ id, type: 'tracks' as const, meta: { itemId } }));
+
+  // TIDAL has no atomic replace, so a failure in between would leave tracks missing.
+  try {
+    await deletePlaylistTrackItems(transport, playlistId, removable, 'rewritePlaylistTracks');
+    await addPlaylistTracks(transport, playlistId, trackIds);
+  } catch (error) {
+    await restoreMissingTracks(transport, playlistId, tracks.map(({ id }) => id), error);
+    throw error;
   }
 }

@@ -4,8 +4,10 @@
  */
 
 const express = require('express');
+const { randomUUID } = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { buildMovedEntries, findInvalidItemsRequest, getSourceItemIds, resolveInsertIndex } = require('./tidalPlaylistItems');
 
 const app = express();
 const PORT = 8081;
@@ -227,41 +229,6 @@ function generateItemId() {
   return `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function getSourceItemIds(payload) {
-  return payload
-    .map((entry) => entry?.meta?.itemId)
-    .filter((itemId) => typeof itemId === 'string');
-}
-
-function buildMovedEntries(currentEntries, sourceItemIds) {
-  const entryByItemId = new Map(currentEntries.map((entry) => [entry.itemId, entry]));
-  const movedEntries = [];
-
-  for (const itemId of sourceItemIds) {
-    const entry = entryByItemId.get(itemId);
-    if (!entry) {
-      return { error: `Unknown itemId: ${itemId}` };
-    }
-
-    movedEntries.push(entry);
-  }
-
-  return { movedEntries };
-}
-
-function resolveInsertIndex(remainingEntries, positionBefore) {
-  if (typeof positionBefore !== 'string' || positionBefore.length === 0) {
-    return { insertIndex: remainingEntries.length };
-  }
-
-  const anchorIndex = remainingEntries.findIndex((entry) => entry.itemId === positionBefore);
-  if (anchorIndex < 0) {
-    return { error: `Invalid positionBefore anchor: ${positionBefore}` };
-  }
-
-  return { insertIndex: anchorIndex };
-}
-
 function sendBadRequest(res, detail) {
   res.status(400).json({ errors: [{ detail }] });
 }
@@ -378,22 +345,35 @@ app.post(`${BASE}/playlists/:playlistId/relationships/items`, (req, res) => {
     return;
   }
 
-  const entries = playlistItems.get(playlist.id) ?? [];
-  const payload = Array.isArray(req.body?.data) ? req.body.data : [];
+  const invalid = findInvalidItemsRequest(req.body, 50);
+  if (invalid) {
+    sendBadRequest(res, invalid);
+    return;
+  }
 
+  const entries = playlistItems.get(playlist.id) ?? [];
+  const payload = req.body.data;
+  const insertResult = resolveInsertIndex(entries, req.body.meta?.positionBefore);
+  if (insertResult.error) {
+    sendBadRequest(res, insertResult.error);
+    return;
+  }
+
+  const addedEntries = [];
   for (const identifier of payload) {
     const trackId = identifier?.id;
     if (typeof trackId !== 'string' || !tracksFixture[trackId]) {
       continue;
     }
 
-    entries.push({
+    addedEntries.push({
       trackId,
       itemId: generateItemId(),
       addedAt: nowIso(),
     });
   }
 
+  entries.splice(insertResult.insertIndex, 0, ...addedEntries);
   playlistItems.set(playlist.id, entries);
   res.status(200).json({ data: [] });
 });
@@ -439,6 +419,12 @@ app.delete(`${BASE}/playlists/:playlistId/relationships/items`, (req, res) => {
 app.patch(`${BASE}/playlists/:playlistId/relationships/items`, (req, res) => {
   const playlist = getPlaylistOr404(req.params.playlistId, res);
   if (!playlist) {
+    return;
+  }
+
+  const invalid = findInvalidItemsRequest(req.body, 20);
+  if (invalid) {
+    sendBadRequest(res, invalid);
     return;
   }
 
@@ -502,7 +488,7 @@ app.patch(`${BASE}/playlists/:playlistId`, (req, res) => {
 
 app.post(`${BASE}/playlists`, (req, res) => {
   const attributes = req.body?.data?.attributes ?? {};
-  const id = `tidal-playlist-${Date.now()}`;
+  const id = randomUUID();
 
   const playlist = {
     id,

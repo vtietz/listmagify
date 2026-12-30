@@ -49,6 +49,8 @@ export interface ReorderAllTracksParams {
   providerId?: MusicProviderId;
   playlistId: string;
   trackUris: string[];
+  /** Current playlist position of each track in `trackUris` */
+  positions?: number[];
 }
 
 export interface MutationResponse {

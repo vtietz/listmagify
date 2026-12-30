@@ -43,7 +43,7 @@ function createFakeTidal(ids: string[], failingPosts: number[]) {
 
 const toUris = (ids: string[]) => ids.map((id) => `tidal:track:${id}`);
 
-describe('tidal replacePlaylistTracks', () => {
+describe('tidal playlist rewrite', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -51,7 +51,7 @@ describe('tidal replacePlaylistTracks', () => {
   it('puts all tracks back, duplicates included, when writing the new order fails', async () => {
     const fake = createFakeTidal(['1', '2', '1'], [1]);
 
-    await expect(fake.provider.replacePlaylistTracks('p', toUris(['2', '1', '1']))).rejects.toThrow('appendPlaylistTracks');
+    await expect(fake.provider.replacePlaylistTracks('p', toUris(['2', '1', '1']))).rejects.toThrow('addPlaylistTracks');
 
     expect(fake.ids()).toEqual(['1', '2', '1']);
   });

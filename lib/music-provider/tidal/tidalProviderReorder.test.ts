@@ -31,11 +31,12 @@ describe('tidal provider reorder', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    process.env.TIDAL_NATIVE_REORDER = previousNativeFlag;
+    if (previousNativeFlag === undefined) delete process.env.TIDAL_NATIVE_REORDER;
+    else process.env.TIDAL_NATIVE_REORDER = previousNativeFlag;
   });
 
-  it('uses native PATCH reorder payload when feature flag is enabled', async () => {
-    process.env.TIDAL_NATIVE_REORDER = '1';
+  it('uses native PATCH reorder payload by default', async () => {
+    delete process.env.TIDAL_NATIVE_REORDER;
 
     const references: ItemRef[] = [
       { id: 'track-1', type: 'tracks', itemId: 'item-1' },
@@ -91,9 +92,9 @@ describe('tidal provider reorder', () => {
   it.each([
     ['down', { fromIndex: 0, toIndex: 2 }, 'item-1', 'item-3'],
     ['up', { fromIndex: 2, toIndex: 1 }, 'item-3', 'item-2'],
-    ['to the end', { fromIndex: 0, toIndex: 3 }, 'item-1', null],
+    ['to the end', { fromIndex: 0, toIndex: 3 }, 'item-1', undefined],
   ])('counts positions over tracks only when moving %s past videos', async (_label, move, movedItem, positionBefore) => {
-    process.env.TIDAL_NATIVE_REORDER = '1';
+    delete process.env.TIDAL_NATIVE_REORDER;
     const fetchImpl = vi.fn<typeof fetch>(async (_input, init) => (
       init?.method === 'PATCH'
         ? jsonResponse(200, { data: [] })
@@ -115,11 +116,11 @@ describe('tidal provider reorder', () => {
     const patch = fetchImpl.mock.calls.find(([, init]) => init?.method === 'PATCH');
     const payload = JSON.parse(String(patch?.[1]?.body));
     expect(payload.data.map((entry: { meta: { itemId: string } }) => entry.meta.itemId)).toEqual([movedItem]);
-    expect(payload.meta.positionBefore).toBe(positionBefore);
+    expect(payload.meta?.positionBefore).toBe(positionBefore);
   });
 
-  it('sets positionBefore to null when moving to tail', async () => {
-    process.env.TIDAL_NATIVE_REORDER = '1';
+  it('leaves meta out when moving to the end', async () => {
+    delete process.env.TIDAL_NATIVE_REORDER;
 
     const references: ItemRef[] = [
       { id: 'track-1', type: 'tracks', itemId: 'item-1' },
@@ -156,7 +157,7 @@ describe('tidal provider reorder', () => {
     const patchInit = patchCall?.[1] as RequestInit;
     const payload = JSON.parse(String(patchInit.body));
 
-    expect(payload.meta).toEqual({ positionBefore: null });
+    expect(payload).not.toHaveProperty('meta');
   });
 
   it('falls back to replace strategy when native flag is disabled', async () => {
@@ -203,7 +204,7 @@ describe('tidal provider reorder', () => {
   });
 
   it('falls back to replace strategy on native unsupported response', async () => {
-    process.env.TIDAL_NATIVE_REORDER = '1';
+    delete process.env.TIDAL_NATIVE_REORDER;
 
     const references: ItemRef[] = [
       { id: 'track-1', type: 'tracks', itemId: 'item-1' },
@@ -249,7 +250,7 @@ describe('tidal provider reorder', () => {
   });
 
   it('surfaces JSON:API detail on native bad request responses', async () => {
-    process.env.TIDAL_NATIVE_REORDER = '1';
+    delete process.env.TIDAL_NATIVE_REORDER;
 
     const references: ItemRef[] = [
       { id: 'track-1', type: 'tracks', itemId: 'item-1' },
@@ -275,7 +276,7 @@ describe('tidal provider reorder', () => {
     });
 
     await expect(
-      provider.reorderTracks({ playlistId: 'playlist-1', fromIndex: 0, toIndex: 1, rangeLength: 1 }),
+      provider.reorderTracks({ playlistId: 'playlist-1', fromIndex: 0, toIndex: 2, rangeLength: 1 }),
     ).rejects.toMatchObject({
       status: 400,
       provider: 'tidal',

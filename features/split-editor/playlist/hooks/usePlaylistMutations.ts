@@ -13,7 +13,7 @@ import {
   useReorderTracks,
 } from '@/lib/spotify/playlistMutations';
 import { getPendingIdFromUri } from '@features/split-editor/hooks/state';
-import { supportsInPlaceReorder } from '@/lib/music-provider/capabilities';
+import { savesOrderInPlace } from '@/lib/music-provider/capabilities';
 import { toast } from '@/lib/ui/toast';
 import { isReAddableUri } from '@/lib/music-provider/playlistEntries';
 import { useSequentialMoves } from './useSequentialMoves';
@@ -284,7 +284,13 @@ export function usePlaylistMutations({
 
     // Result toasts are shown by useReorderAllTracks
     reorderAllTracks.mutate(
-      { playlistId, providerId, trackUris: tracksToSave.map((track) => track.uri) },
+      {
+        playlistId,
+        providerId,
+        trackUris: tracksToSave.map((track) => track.uri),
+        // Tells duplicates of a track apart
+        ...(computeMovePlan(tracksToSave) ? { positions: tracksToSave.map((track) => track.position!) } : {}),
+      },
       { onSuccess: () => setSort(panelId, 'position', 'asc') }
     );
   }, [
@@ -352,8 +358,8 @@ export function usePlaylistMutations({
     const plan = planSave();
     if (!plan) return;
 
-    // Without in-place moves the playlist is rewritten either way
-    if (!supportsInPlaceReorder(providerId)) {
+    // Dates are kept either way, so there is nothing to ask
+    if (savesOrderInPlace(providerId)) {
       handleSaveWithReplace();
       return;
     }

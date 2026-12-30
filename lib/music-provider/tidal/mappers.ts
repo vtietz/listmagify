@@ -585,8 +585,8 @@ export function extractPlaylistItemReferences(rawDocument: JsonApiDocument<JsonA
   }));
 }
 
-export function applyReorder(trackUris: string[], fromIndex: number, toIndex: number, rangeLength = 1): string[] {
-  const cloned = [...trackUris];
+export function applyReorder<T>(items: readonly T[], fromIndex: number, toIndex: number, rangeLength = 1): T[] {
+  const cloned = [...items];
 
   const normalizedRangeLength = Math.max(1, Math.min(rangeLength, cloned.length));
   const validToIndex = toIndex >= 0 && toIndex <= cloned.length;

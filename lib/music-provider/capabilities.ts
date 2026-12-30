@@ -3,21 +3,20 @@ import type { MusicProviderId } from './types';
 type ProviderCapabilities = {
   playbackControl: boolean;
   verifyLikedTracksAfterWrite: boolean;
-  /** Whether reorderTracks moves entries in place instead of rewriting the playlist */
-  inPlaceReorder: () => boolean;
+  /** Whether saving a whole new order keeps "added at" dates, see MusicProvider.applyPlaylistOrder */
+  savesOrderInPlace: boolean;
 };
 
 const PROVIDER_CAPABILITIES: Record<MusicProviderId, ProviderCapabilities> = {
   spotify: {
     playbackControl: true,
     verifyLikedTracksAfterWrite: false,
-    inPlaceReorder: () => true,
+    savesOrderInPlace: false,
   },
   tidal: {
     playbackControl: false,
     verifyLikedTracksAfterWrite: false,
-    // Same flag as the TIDAL adapter's native PATCH reorder; without it reorderTracks rewrites the playlist.
-    inPlaceReorder: () => process.env.TIDAL_NATIVE_REORDER === '1',
+    savesOrderInPlace: true,
   },
 };
 
@@ -29,6 +28,6 @@ export function requiresLikedTracksVerification(providerId: MusicProviderId): bo
   return PROVIDER_CAPABILITIES[providerId].verifyLikedTracksAfterWrite;
 }
 
-export function supportsInPlaceReorder(providerId: MusicProviderId): boolean {
-  return PROVIDER_CAPABILITIES[providerId].inPlaceReorder();
+export function savesOrderInPlace(providerId: MusicProviderId): boolean {
+  return PROVIDER_CAPABILITIES[providerId].savesOrderInPlace;
 }

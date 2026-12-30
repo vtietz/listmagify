@@ -120,12 +120,17 @@ describe('applySide reordering', () => {
     expect(provider.replacePlaylistTracks).toHaveBeenCalledWith('pl', ['spotify:track:a', 'spotify:track:b']);
   });
 
-  it('replaces the playlist once where in-place moves are unavailable', async () => {
-    const provider = fakeProvider(['tidal:track:b', 'tidal:track:a']);
+  it('passes the final order once to a provider that works out the moves itself', async () => {
+    const applyPlaylistOrder = vi.fn();
+    const provider = { ...fakeProvider(['tidal:track:b', 'tidal:track:a']), applyPlaylistOrder };
 
     await applySide([], 'tidal', 'pl', ['a', 'b'], provider as unknown as MusicProvider);
 
     expect(provider.reorderTracks).not.toHaveBeenCalled();
-    expect(provider.replacePlaylistTracks).toHaveBeenCalledWith('pl', ['tidal:track:a', 'tidal:track:b']);
+    expect(provider.replacePlaylistTracks).not.toHaveBeenCalled();
+    expect(applyPlaylistOrder).toHaveBeenCalledExactlyOnceWith('pl', {
+      expectedUris: ['tidal:track:b', 'tidal:track:a'],
+      order: [1, 0],
+    });
   });
 });

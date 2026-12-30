@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth/auth";
+import { requireAuth } from "@/lib/auth/requireAuth";
 import { getMusicProviderHintFromRequest, resolveMusicProviderFromRequest } from '@/app/api/_shared/provider';
 import { noteSmartSyncPlaylistEdited } from '@/lib/sync/syncSchedule';
 import { logTrackReorder } from '@/lib/metrics/api-helpers';
 import { ProviderApiError } from '@/lib/music-provider/types';
-import { ProviderAuthError } from '@/lib/providers/errors';
 import { mapApiErrorToProviderAuthError, toProviderAuthErrorResponse } from '@/lib/api/errorHandler';
 
 type ReorderRequestData = {
@@ -15,17 +13,6 @@ type ReorderRequestData = {
   rangeLength: number;
   snapshotId?: string;
 };
-
-async function ensureReorderSession(providerHint: 'spotify' | 'tidal'): Promise<true | NextResponse> {
-  const session = await getServerSession(authOptions);
-  if (!session) {
-    return toProviderAuthErrorResponse(
-      new ProviderAuthError(providerHint, 'unauthenticated', 'Authentication required'),
-    );
-  }
-
-  return true;
-}
 
 async function parseReorderRequest(
   request: NextRequest,
@@ -67,8 +54,8 @@ async function parseReorderRequest(
   };
 }
 
-function mapReorderThrownError(error: unknown): NextResponse {
-  const authError = mapApiErrorToProviderAuthError(error);
+function mapReorderThrownError(error: unknown, request: NextRequest): NextResponse {
+  const authError = mapApiErrorToProviderAuthError(error, getMusicProviderHintFromRequest(request));
   if (authError) {
     return toProviderAuthErrorResponse(authError);
   }
@@ -147,11 +134,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const providerHint = getMusicProviderHintFromRequest(request);
-    const authResult = await ensureReorderSession(providerHint);
-    if (authResult instanceof NextResponse) {
-      return authResult;
-    }
+    await requireAuth();
 
     const parsedRequest = await parseReorderRequest(request, params);
     if (parsedRequest instanceof NextResponse) {
@@ -183,6 +166,6 @@ export async function PUT(
 
     return NextResponse.json({ snapshotId: newSnapshotId });
   } catch (error) {
-    return mapReorderThrownError(error);
+    return mapReorderThrownError(error, request);
   }
 }

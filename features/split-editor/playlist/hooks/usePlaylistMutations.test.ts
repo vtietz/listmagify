@@ -212,6 +212,7 @@ describe('usePlaylistMutations save current order', () => {
         playlistId: 'pl-1',
         providerId: 'tidal',
         trackUris: ['tidal:track:d', 'tidal:track:c', 'tidal:track:b', 'tidal:track:a'],
+        positions: [3, 2, 1, 0],
       },
       expect.any(Object),
     );

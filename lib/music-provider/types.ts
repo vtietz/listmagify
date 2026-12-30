@@ -249,7 +249,7 @@ export interface PositionedTrackRemoval {
   positions: number[];
 }
 
-/** Every entry replacePlaylistTracks would rewrite, in playlist order. */
+/** Every entry replacePlaylistTracks covers, in playlist order. */
 export interface PlaylistEntries {
   /** `null` for unavailable entries that have no URI */
   uris: Array<string | null>;
@@ -257,7 +257,14 @@ export interface PlaylistEntries {
   snapshotId: string | null;
 }
 
-/** Raised when a position-based removal no longer matches the playlist contents. */
+export interface PlaylistOrder {
+  /** Every entry in the order the new one was planned for */
+  expectedUris: string[];
+  /** The new order, as indices into `expectedUris` */
+  order: number[];
+}
+
+/** Raised when a position-based change no longer matches the playlist contents. */
 export class PlaylistPositionConflictError extends ProviderApiError {
   constructor(providerId: MusicProviderId) {
     super('Playlist changed since it was loaded. Reload it and try again.', 409, providerId);
@@ -288,7 +295,13 @@ export interface MusicProvider {
   /** Track URIs only: unavailable entries are left out, so indices are not positions. */
   getPlaylistTrackUris(playlistId: string): Promise<string[]>;
   getPlaylistEntries(playlistId: string): Promise<PlaylistEntries>;
+  /** Replaces the contents. Tracks missing from `trackUris` are removed, so use applyPlaylistOrder to reorder. */
   replacePlaylistTracks(playlistId: string, trackUris: string[]): Promise<{ snapshotId: string }>;
+  /**
+   * Reorders the playlist by moving entries, for providers that can do so in few requests.
+   * Throws PlaylistPositionConflictError when the playlist is no longer `expectedUris`.
+   */
+  applyPlaylistOrder?(playlistId: string, order: PlaylistOrder): Promise<{ snapshotId: string }>;
   removePlaylistTracks(playlistId: string, trackUris: string[]): Promise<{ snapshotId: string }>;
   /**
    * Removes the tracks at the given zero-based positions, leaving all other entries

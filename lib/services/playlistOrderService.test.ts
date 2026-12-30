@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlaylistPositionConflictError, type MusicProvider, type MusicProviderId } from '@/lib/music-provider/types';
-import { movePlaylistTracks, verifyPlaylistOrder } from '@/lib/services/playlistOrderService';
+import { movePlaylistTracks, replacePlaylistOrder, verifyPlaylistOrder } from '@/lib/services/playlistOrderService';
 
 const provider = {
   getPlaylistEntries: vi.fn(),
@@ -8,15 +8,17 @@ const provider = {
   replacePlaylistTracks: vi.fn(),
 };
 
+const applyPlaylistOrder = vi.fn();
+
 function target(providerId: MusicProviderId) {
-  return { provider: provider as unknown as MusicProvider, providerId, playlistId: 'p' };
+  const current = providerId === 'tidal' ? { ...provider, applyPlaylistOrder } : provider;
+  return { provider: current as unknown as MusicProvider, providerId, playlistId: 'p' };
 }
 
 const uris = (providerId: MusicProviderId, ids: string) => [...ids].map((id) => `${providerId}:track:${id}`);
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubEnv('TIDAL_NATIVE_REORDER', '');
 });
 
 describe('verifyPlaylistOrder', () => {
@@ -52,7 +54,7 @@ describe('movePlaylistTracks', () => {
     expect(result).toEqual({ snapshotId: 's2' });
   });
 
-  it('writes the final order once when moves are not in place', async () => {
+  it('passes the final order once to a provider that works out the moves itself', async () => {
     provider.getPlaylistEntries.mockResolvedValue({ uris: uris('tidal', 'abcde'), snapshotId: null });
 
     await movePlaylistTracks(
@@ -61,7 +63,19 @@ describe('movePlaylistTracks', () => {
       4,
     );
 
-    expect(provider.replacePlaylistTracks).toHaveBeenCalledExactlyOnceWith('p', uris('tidal', 'bdace'));
+    expect(applyPlaylistOrder).toHaveBeenCalledExactlyOnceWith('p', {
+      expectedUris: uris('tidal', 'abcde'),
+      order: [1, 3, 0, 2, 4],
+    });
+    expect(provider.replacePlaylistTracks).not.toHaveBeenCalled();
+  });
+
+  it('moves the selected one of two duplicates', async () => {
+    provider.getPlaylistEntries.mockResolvedValue({ uris: uris('tidal', 'aba'), snapshotId: null });
+
+    await movePlaylistTracks(target('tidal'), [{ uri: 'tidal:track:a', positions: [0] }], 3);
+
+    expect(applyPlaylistOrder).toHaveBeenCalledExactlyOnceWith('p', { expectedUris: uris('tidal', 'aba'), order: [1, 2, 0] });
   });
 
   it('writes nothing when a track is no longer at its position', async () => {
@@ -71,5 +85,28 @@ describe('movePlaylistTracks', () => {
       movePlaylistTracks(target('spotify'), [{ uri: 'spotify:track:a', positions: [0] }], 3)
     ).rejects.toBeInstanceOf(PlaylistPositionConflictError);
     expect(provider.reorderTracks).not.toHaveBeenCalled();
+  });
+});
+
+describe('replacePlaylistOrder', () => {
+  it('tells duplicates apart by position', async () => {
+    provider.getPlaylistEntries.mockResolvedValue({ uris: uris('tidal', 'aba'), snapshotId: null });
+
+    await replacePlaylistOrder(target('tidal'), uris('tidal', 'baa'), [1, 2, 0]);
+
+    expect(applyPlaylistOrder).toHaveBeenCalledExactlyOnceWith('p', { expectedUris: uris('tidal', 'aba'), order: [1, 2, 0] });
+  });
+
+  it.each([
+    ['the order changed elsewhere', 'bca', [2, 1, 0]],
+    ['a position is repeated', 'abc', [2, 1, 1]],
+    ['a track was added', 'abcd', [2, 1, 0]],
+  ])('writes nothing when %s', async (_label, current, positions) => {
+    provider.getPlaylistEntries.mockResolvedValue({ uris: uris('tidal', current), snapshotId: null });
+
+    await expect(
+      replacePlaylistOrder(target('tidal'), uris('tidal', 'cba'), positions)
+    ).rejects.toBeInstanceOf(PlaylistPositionConflictError);
+    expect(applyPlaylistOrder).not.toHaveBeenCalled();
   });
 });

@@ -26,6 +26,7 @@ export function useReorderAllTracks() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           trackUris: params.trackUris,
+          positions: params.positions,
         }),
         suppressErrorDialog: true,
       });
