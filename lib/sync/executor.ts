@@ -14,6 +14,8 @@ import { applySyncPlan } from '@/lib/sync/apply';
 import { buildSyncPlan } from '@/lib/sync/planner';
 import { mirrorBaselines, mirrorMatchesSnapshot, reconcileMirror, type MirrorEntry } from '@/lib/sync/mirror';
 import { loadPairMirror, savePairMirror } from '@/lib/sync/mirrorStore';
+import { isLikedSongsPlaylist } from '@/lib/sync/likedSongs';
+import { isInDesiredOrder } from '@/lib/sync/reorderMoves';
 import { getProviderDisplayName } from '@/lib/music-provider/providerLabels';
 import { getSessionFromDb } from '@/lib/auth/sessionFromDb';
 import { describeMissingSession } from '@/lib/auth/missingSessionMessage';
@@ -180,7 +182,7 @@ function isFullReadRecent(pair: SyncPair): boolean {
 }
 
 /**
- * Check whether both playlists are unchanged since the last sync by
+ * Whether both playlists are unchanged since a sync that left nothing to do, by
  * comparing lightweight change tokens. Returns true if we can skip the sync.
  */
 async function arePlaylistsUnchanged(
@@ -264,7 +266,8 @@ async function executeSyncRunInternal(
   }
   const { sourceProvider, targetProvider } = providers;
 
-  if (await arePlaylistsUnchanged(pair, sourceProvider, targetProvider)) {
+  // "Sync now" always reads both playlists: matches or settings may have changed instead.
+  if (isScheduled && await arePlaylistsUnchanged(pair, sourceProvider, targetProvider)) {
     markRunSkippedUnchanged(runId, pair);
     return;
   }
@@ -299,7 +302,7 @@ async function executeSyncRunInternal(
     targetProvider,
     snapshotOpts,
     sideChanges: plan.sideChanges,
-    addedKeys: result.addedKeys,
+    result,
   });
 
   finishScheduledSuccess(pair, activity);
@@ -330,6 +333,34 @@ function detectActivity(
   return unchanged ? 'unchanged' : 'changed';
 }
 
+/** Whether the sync completed and planning again from the resulting state finds no changes. */
+function isNothingLeftToSync(
+  context: Parameters<typeof buildSyncPlan>[0],
+  source: PlaylistSnapshot,
+  target: PlaylistSnapshot,
+  result: SyncApplyResult,
+  snapshotOpts: SnapshotOptions | undefined,
+): boolean {
+  if (result.errors.length > 0 || result.unresolved.length > 0) return false;
+
+  const { plan, sourceSnapshot, targetSnapshot } = buildSyncPlan(
+    context,
+    source,
+    target,
+    snapshotOpts?.resolveOptions?.thresholds,
+  );
+  // Tracks the user skipped stay in the plan but are never added.
+  const hasPendingItems = plan.items.some((item) => item.materializeStatus !== 'skipped');
+  return !hasPendingItems && [sourceSnapshot, targetSnapshot].every((snapshot) => isOrderSettled(plan, snapshot));
+}
+
+function isOrderSettled(plan: SyncPlan, snapshot: PlaylistSnapshot): boolean {
+  const desiredOrder = plan.targetOrder?.[snapshot.providerId];
+  // Liked songs cannot be reordered, so a different order there is not pending work.
+  if (!desiredOrder || isLikedSongsPlaylist(snapshot.playlistId)) return true;
+  return isInDesiredOrder(snapshot.items.map((item) => item.canonicalTrackId), desiredOrder);
+}
+
 /**
  * Records both playlists as they are after a sync: the pair's local copy (entries,
  * sync keys, tombstones) and the membership/order baselines derived from it, so
@@ -342,17 +373,15 @@ export async function recordPostSyncState(params: {
   targetProvider: MusicProvider;
   snapshotOpts: SnapshotOptions | undefined;
   sideChanges: SyncPlan['sideChanges'];
-  addedKeys: SyncApplyResult['addedKeys'];
+  result: SyncApplyResult;
 }): Promise<void> {
-  const { pair, sourceProvider, targetProvider, snapshotOpts, sideChanges, addedKeys } = params;
+  const { pair, sourceProvider, targetProvider, snapshotOpts, sideChanges, result } = params;
+  const { addedKeys } = result;
 
   const [postSourceSnapshot, postTargetSnapshot] = await Promise.all([
     captureSnapshotWithChangeToken(sourceProvider, pair.sourceProvider, pair.sourcePlaylistId, snapshotOpts),
     captureSnapshotWithChangeToken(targetProvider, pair.targetProvider, pair.targetPlaylistId, snapshotOpts),
   ]);
-  // Tokens from after the sync's own writes, so those do not count as changes next time.
-  updateSyncPairSnapshotIds(pair.id, postSourceSnapshot.snapshotId, postTargetSnapshot.snapshotId);
-
   const nowIso = new Date().toISOString();
   const mirror = reconcileMirror({
     previous: loadPairMirror(pair.id),
@@ -365,6 +394,15 @@ export async function recordPostSyncState(params: {
     now: nowIso,
   });
   savePairMirror(pair.id, mirror);
+
+  // Tokens from after the sync's own writes, so those do not count as changes next time.
+  // Without tokens the next run reads both playlists again and retries what is left.
+  const isSettled = isNothingLeftToSync({ ...pair, mirror }, postSourceSnapshot, postTargetSnapshot, result, snapshotOpts);
+  updateSyncPairSnapshotIds(
+    pair.id,
+    isSettled ? postSourceSnapshot.snapshotId : null,
+    isSettled ? postTargetSnapshot.snapshotId : null,
+  );
 
   const sourceBaseline = mirrorBaselines(mirror, 'source');
   const targetBaseline = mirrorBaselines(mirror, 'target');

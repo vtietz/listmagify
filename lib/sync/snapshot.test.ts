@@ -236,38 +236,16 @@ describe('fetchPlaylistSnapshotId', () => {
     expect(provider.getPlaylistTracks).not.toHaveBeenCalled();
   });
 
-  it('calls getPlaylistTracks for regular playlist IDs and returns snapshotId', async () => {
+  it('reads the change token from the playlist without reading tracks', async () => {
     const provider = createMockProvider({
-      getPlaylistTracks: vi.fn().mockResolvedValue({
-        tracks: [createTrack()],
-        snapshotId: 'snap-abc',
-        total: 10,
-        nextCursor: null,
-      }),
-    });
-
-    const result = await fetchPlaylistSnapshotId(provider, 'regular-playlist-id');
-
-    expect(result).toBe('snap-abc');
-    expect(provider.getPlaylistTracks).toHaveBeenCalledTimes(1);
-    expect(provider.getPlaylistTracks).toHaveBeenCalledWith('regular-playlist-id', 1, null);
-  });
-
-  it('falls back to the playlist change token when track pages have no snapshot ID', async () => {
-    const provider = createMockProvider({
-      getPlaylistTracks: vi.fn().mockResolvedValue({
-        tracks: [createTrack()],
-        snapshotId: null,
-        total: 10,
-        nextCursor: null,
-      }),
       getPlaylistDetails: vi.fn().mockResolvedValue({ id: 'pl', name: 'pl', tracksTotal: 10, snapshotId: 'modified|10' }),
     });
 
     const result = await fetchPlaylistSnapshotId(provider, 'regular-playlist-id');
 
     expect(result).toBe('modified|10');
-    expect(provider.getPlaylistDetails).toHaveBeenCalledWith('regular-playlist-id');
+    expect(provider.getPlaylistDetails).toHaveBeenCalledWith('regular-playlist-id', 'snapshot_id');
+    expect(provider.getPlaylistTracks).not.toHaveBeenCalled();
   });
 });
 

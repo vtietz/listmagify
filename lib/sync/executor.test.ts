@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SyncPair } from '@/lib/sync/types';
+import type { SyncApplyResult, SyncPair } from '@/lib/sync/types';
 import type { PlaylistSnapshot } from '@/lib/sync/snapshot';
 
 vi.mock('@/lib/sync/backgroundProvider', () => ({
@@ -430,6 +430,62 @@ describe('executeSyncRun smart scheduling', () => {
 
     expect(mockedCaptureSnapshot).not.toHaveBeenCalled();
     expect(mockedAdvanceNextRunAt).toHaveBeenCalledWith(pair.id, 'unchanged');
+  });
+
+  it('always reads the playlists for a manual sync', async () => {
+    const pair = syncedPair({ targetSnapshotId: 's' });
+    mockedFetchPlaylistSnapshotId.mockResolvedValue('s');
+    readPlaylists(pair, ['a', 'b'], ['a', 'b']);
+
+    await executeSyncRun('run-1', { pair, triggeredBy: 'manual' });
+
+    expect(mockedCaptureSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('stores change tokens once both playlists agree', async () => {
+    const pair = syncedPair();
+    readPlaylists(pair, ['a', 'b'], ['a', 'b']);
+
+    await executeSyncRun('run-1', { pair, triggeredBy: 'scheduler' });
+
+    expect(mockedUpdateSyncPairSnapshotIds).toHaveBeenCalledWith(pair.id, 's', 't');
+  });
+
+  it.each<[string, Partial<SyncApplyResult>, string[]]>([
+    ['a track failed to be written', { errors: ['boom'] }, ['a', 'b']],
+    [
+      'a track is unresolved',
+      { unresolved: [{ canonicalTrackId: 'c', title: 'c', artists: [], durationMs: 1, reason: 'not_found' }] },
+      ['a', 'b'],
+    ],
+    ['a playlist was edited while syncing', {}, ['a', 'b', 'c']],
+    ['a playlist was reordered while syncing', {}, ['b', 'a']],
+  ])('stores no change tokens when %s, so the next run retries', async (_label, outcome, sourceIds) => {
+    const pair = syncedPair();
+    readPlaylists(pair, sourceIds, ['a', 'b']);
+    mockedApplySyncPlan.mockResolvedValue({ added: 0, removed: 0, unresolved: [], errors: [], addedKeys: {}, ...outcome });
+
+    await executeSyncRun('run-1', { pair, triggeredBy: 'scheduler' });
+
+    expect(mockedUpdateSyncPairSnapshotIds).toHaveBeenCalledWith(pair.id, null, null);
+  });
+
+  it('stores change tokens when only skipped tracks are missing', async () => {
+    const pair = syncedPair({ skippedCanonicalIds: ['c'] });
+    readPlaylists(pair, ['a', 'c', 'b'], ['a', 'b']);
+
+    await executeSyncRun('run-1', { pair, triggeredBy: 'scheduler' });
+
+    expect(mockedUpdateSyncPairSnapshotIds).toHaveBeenCalledWith(pair.id, 's', 't');
+  });
+
+  it('ignores the order of liked songs, which cannot be changed', async () => {
+    const pair = syncedPair({ direction: 'a-to-b', targetPlaylistId: 'liked' });
+    readPlaylists(pair, ['b', 'a'], ['a', 'b']);
+
+    await executeSyncRun('run-1', { pair, triggeredBy: 'scheduler' });
+
+    expect(mockedUpdateSyncPairSnapshotIds).toHaveBeenCalledWith(pair.id, 's', 't');
   });
 
   it('reads both playlists in full at least daily, even when change tokens are unchanged', async () => {

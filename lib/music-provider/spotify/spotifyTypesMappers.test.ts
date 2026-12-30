@@ -10,12 +10,14 @@ describe('spotify type mappers', () => {
       tracks: { total: 9 },
       public: true,
       collaborative: false,
+      snapshot_id: 'snap-1',
       images: [{ url: 'https://img', width: 10, height: 10 }],
     });
 
     expect(playlist.id).toBe('pl-1');
     expect(playlist.ownerName).toBe('Owner');
     expect(playlist.tracksTotal).toBe(9);
+    expect(playlist.snapshotId).toBe('snap-1');
     expect(playlist.image?.url).toBe('https://img');
   });
 

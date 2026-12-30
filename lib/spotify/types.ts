@@ -29,6 +29,8 @@ export type Playlist = {
   isPublic?: boolean | null;
   /** Whether the playlist is collaborative (followers can edit) */
   collaborative?: boolean | null;
+  /** Changes whenever the playlist is edited */
+  snapshotId?: string | null;
 };
 
 export type Track = {
@@ -94,6 +96,7 @@ export function mapPlaylist(raw: any): Playlist {
     tracksTotal: toNumber(tracks.total, 0),
     isPublic: toBooleanOrNull(source.public),
     collaborative: toBooleanOrNull(source.collaborative),
+    snapshotId: typeof source.snapshot_id === 'string' ? source.snapshot_id : null,
   };
 }
 

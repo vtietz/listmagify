@@ -32,19 +32,15 @@ export interface SnapshotFetchProgress {
 }
 
 /**
- * Lightweight fetch of the playlist's change token without loading all tracks:
- * the snapshot ID of a single-track page, or, for providers without snapshot IDs
- * on track pages (TIDAL), the one reported on the playlist itself.
- * Returns null when the provider has neither, and for liked songs.
+ * Lightweight fetch of the playlist's change token without loading any tracks.
+ * Returns null when the provider reports none, and for liked songs.
  */
 export async function fetchPlaylistSnapshotId(
   provider: MusicProvider,
   playlistId: string,
 ): Promise<string | null> {
   if (isLikedSongsPlaylist(playlistId)) return null;
-  const page = await provider.getPlaylistTracks(playlistId, 1, null);
-  if (page.snapshotId) return page.snapshotId;
-  const details = await provider.getPlaylistDetails(playlistId);
+  const details = await provider.getPlaylistDetails(playlistId, 'snapshot_id');
   return details.snapshotId ?? null;
 }
 

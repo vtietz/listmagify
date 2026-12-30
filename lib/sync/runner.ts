@@ -418,7 +418,7 @@ function buildRunUpdate(result: SyncApplyResult): Record<string, unknown> {
 async function refreshPairBaselines(
   syncPairId: string,
   sideChanges: SyncPlan['sideChanges'],
-  addedKeys: SyncApplyResult['addedKeys'],
+  result: SyncApplyResult,
   matchThresholds: SyncMatchThresholds | undefined,
 ): Promise<void> {
   const pair = getSyncPair(syncPairId);
@@ -431,7 +431,7 @@ async function refreshPairBaselines(
       targetProvider: getMusicProvider(pair.targetProvider),
       snapshotOpts: matchThresholds ? { resolveOptions: { thresholds: matchThresholds } } : undefined,
       sideChanges,
-      addedKeys,
+      result,
     });
   } catch (error) {
     console.warn('[sync/runner] failed to refresh pair baselines', {
@@ -457,7 +457,7 @@ export async function applySyncPlanWithRun(
   try {
     const result = await applySyncPlan(plan);
     updateSyncRun(runId, buildRunUpdate(result));
-    await refreshPairBaselines(syncPairId, plan.sideChanges, result.addedKeys, matchThresholds);
+    await refreshPairBaselines(syncPairId, plan.sideChanges, result, matchThresholds);
     // A successful reviewed apply means the pair is healthy again.
     if (result.errors.length === 0) resetConsecutiveFailures(syncPairId);
     advanceNextRunAt(syncPairId, 'changed'); // the user is active here: a smart pair checks again soon

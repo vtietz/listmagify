@@ -31,6 +31,14 @@ export function buildReorderedIndices(
     .map((entry) => entry.index);
 }
 
+/** Whether applying `desiredKeyOrder` would leave the current entries where they are. */
+export function isInDesiredOrder(
+  currentKeys: ReadonlyArray<string | undefined>,
+  desiredKeyOrder: readonly string[],
+): boolean {
+  return buildReorderedIndices(currentKeys, desiredKeyOrder).every((entry, position) => entry === position);
+}
+
 /** Indices (into `sequence`) of one longest strictly increasing subsequence. */
 function longestIncreasingSubsequence(sequence: readonly number[]): Set<number> {
   const tailValues: number[] = [];
