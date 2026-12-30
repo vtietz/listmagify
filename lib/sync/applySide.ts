@@ -7,6 +7,7 @@ import { createSyncMaterializeAdapter } from '@/lib/sync/materializeAdapter';
 import { isLikedSongsPlaylist } from '@/lib/sync/likedSongs';
 import { applyBatchedLikedAdds, applyBatchedLikedRemoves } from '@/lib/sync/applyLikedTracks';
 import { requiresLikedTracksVerification, supportsInPlaceReorder } from '@/lib/music-provider/capabilities';
+import { isReAddableUri } from '@/lib/music-provider/playlistEntries';
 import { buildReorderedIndices, planReorderMoves } from '@/lib/sync/reorderMoves';
 
 const BATCH_SIZE = 100;
@@ -286,7 +287,7 @@ async function resolveCanonicalByUri(
 
 /**
  * Moves address entries by index, so they are only safe when the URI list covers
- * every playlist entry (unavailable items and videos are left out of it).
+ * every playlist entry (videos are left out of it).
  */
 async function listsEveryPlaylistEntry(
   provider: MusicProvider,
@@ -304,12 +305,13 @@ async function reorderPlaylist(
   desiredCanonicalOrder: string[],
   knownKeys: Record<string, string>,
 ): Promise<void> {
-  const currentUris = await provider.getPlaylistTrackUris(playlistId);
-  if (currentUris.length <= 1) return;
+  const { uris: entries } = await provider.getPlaylistEntries(playlistId);
+  if (entries.length <= 1) return;
 
-  const canonicalByUri = await resolveCanonicalByUri(providerId, currentUris, knownKeys);
+  const knownUris = entries.filter((uri): uri is string => uri !== null);
+  const canonicalByUri = await resolveCanonicalByUri(providerId, knownUris, knownKeys);
   const desiredIndices = buildReorderedIndices(
-    currentUris.map((uri) => canonicalByUri.get(uri)),
+    entries.map((uri) => (uri === null ? undefined : canonicalByUri.get(uri))),
     desiredCanonicalOrder,
   );
   const moves = planReorderMoves(desiredIndices);
@@ -317,10 +319,15 @@ async function reorderPlaylist(
     return;
   }
 
+  const replacementUris = desiredIndices
+    .map((index) => entries[index]!)
+    .filter((uri) => isReAddableUri(uri, providerId));
+  const canReplace = replacementUris.length === entries.length;
+
   if (
     supportsInPlaceReorder(providerId)
-    && moves.length <= MAX_REORDER_MOVES
-    && await listsEveryPlaylistEntry(provider, playlistId, currentUris.length)
+    && (moves.length <= MAX_REORDER_MOVES || !canReplace)
+    && await listsEveryPlaylistEntry(provider, playlistId, entries.length)
   ) {
     console.debug('[sync/apply] reordering playlist in place', {
       provider: providerId,
@@ -333,14 +340,22 @@ async function reorderPlaylist(
     return;
   }
 
+  if (!canReplace) {
+    console.warn('[sync/apply] order not applied: replacing would delete local or unavailable tracks', {
+      provider: providerId,
+      playlistId,
+    });
+    return;
+  }
+
   console.debug('[sync/apply] reordering playlist by replacing it', {
     provider: providerId,
     playlistId,
-    trackCount: currentUris.length,
+    trackCount: entries.length,
     moves: moves.length,
   });
 
-  await provider.replacePlaylistTracks(playlistId, desiredIndices.map((index) => currentUris[index]!));
+  await provider.replacePlaylistTracks(playlistId, replacementUris);
 }
 
 export async function applySide(

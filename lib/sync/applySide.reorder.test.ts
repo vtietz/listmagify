@@ -6,9 +6,9 @@ vi.mock('@/lib/resolver/canonicalResolver', () => ({
   lookupCanonicalTrackIds: (_provider: string, ids: string[]) => new Map(ids.map((id) => [id, id.replace(/^.*:/, '')])),
 }));
 
-function fakeProvider(uris: string[], total = uris.length) {
+function fakeProvider(uris: Array<string | null>, total = uris.length) {
   return {
-    getPlaylistTrackUris: vi.fn().mockResolvedValue(uris),
+    getPlaylistEntries: vi.fn().mockResolvedValue({ uris, snapshotId: null }),
     getPlaylistTracks: vi.fn().mockResolvedValue({ tracks: [], total, nextCursor: null, snapshotId: null }),
     reorderTracks: vi.fn().mockResolvedValue({ snapshotId: 's' }),
     replacePlaylistTracks: vi.fn().mockResolvedValue({ snapshotId: 's' }),
@@ -79,6 +79,36 @@ describe('applySide reordering', () => {
     await applySide([], 'spotify', 'pl', ['k', 'a'], provider as unknown as MusicProvider, { x: 'k' });
 
     expect(provider.reorderTracks).not.toHaveBeenCalled();
+  });
+
+  it('moves around unavailable entries instead of deleting them', async () => {
+    const provider = fakeProvider(['spotify:track:b', null, 'spotify:track:a']);
+
+    await applySide([], 'spotify', 'pl', ['a', 'b'], provider as unknown as MusicProvider);
+
+    // Desired: a, b, unavailable
+    expect(provider.reorderTracks).toHaveBeenCalledExactlyOnceWith({ playlistId: 'pl', fromIndex: 2, toIndex: 0 });
+    expect(provider.replacePlaylistTracks).not.toHaveBeenCalled();
+  });
+
+  it('keeps moving in place past the move limit when a replace would lose a local file', async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `t${i}`);
+    const uris = ['spotify:local:x:y:z:1', ...ids.map((id) => `spotify:track:${id}`)];
+    const provider = fakeProvider(uris);
+
+    await applySide([], 'spotify', 'pl', [...ids].reverse(), provider as unknown as MusicProvider);
+
+    expect(provider.reorderTracks.mock.calls.length).toBeGreaterThan(50);
+    expect(provider.replacePlaylistTracks).not.toHaveBeenCalled();
+  });
+
+  it('leaves the order alone when neither moving nor replacing is safe', async () => {
+    const provider = fakeProvider(['spotify:track:b', null, 'spotify:track:a'], 4);
+
+    await applySide([], 'spotify', 'pl', ['a', 'b'], provider as unknown as MusicProvider);
+
+    expect(provider.reorderTracks).not.toHaveBeenCalled();
+    expect(provider.replacePlaylistTracks).not.toHaveBeenCalled();
   });
 
   it('falls back to replacing when the URI list misses entries, as moves address entries by index', async () => {
