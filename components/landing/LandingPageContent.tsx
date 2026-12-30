@@ -15,7 +15,7 @@ import {
   LandingUseCasesSection,
 } from '@/components/landing/LandingPageSections';
 import { AuthMessage } from '@/components/auth/AuthMessage';
-import { DevModeNotice } from '@/components/auth/DevModeNotice';
+import { PersonalAccessNotice } from '@/components/auth/PersonalAccessNotice';
 import { UnapprovedUserDialog } from '@/components/auth/UnapprovedUserDialog';
 import { AppLogo } from '@/components/ui/app-logo';
 import {
@@ -265,7 +265,6 @@ export function LandingPageContent({
   const { update } = useSession();
   const authSummary = useAuthSummary();
   const isE2EMode = process.env.NEXT_PUBLIC_E2E_MODE === '1';
-  const anyByokEnabled = byokEnabledMap.spotify || byokEnabledMap.tidal;
 
   const providerStatusMap: ProviderStatusMap = {
     spotify: authSummary.spotify.code === 'ok' ? 'connected' : 'disconnected',
@@ -373,12 +372,12 @@ export function LandingPageContent({
             />
           </div>
           
-          {/* Development Mode Notice - only show when not authenticated */}
+          {/* Spotify Personal access notice - only show when not authenticated */}
           {!isAuthenticated && (
             <div className="mt-6 max-w-xl mx-auto">
-              <DevModeNotice
+              <PersonalAccessNotice
                 showRequestAccessHint={isAccessRequestEnabled}
-                showByokHint={anyByokEnabled}
+                showByokHint={byokEnabledMap.spotify}
               />
             </div>
           )}

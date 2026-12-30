@@ -19,7 +19,7 @@ import { toast } from '@/lib/ui/toast';
 import { useMobileOverlayStore } from '@/components/split-editor/mobile/MobileBottomNav';
 import type { MobileOverlay } from '@/components/split-editor/mobile/MobileBottomNav';
 import {
-  POLL_INTERVAL,
+  getPlaybackPollInterval,
   type DevicesResponse,
   type PlaybackResponse,
   type ControlResponse,
@@ -552,11 +552,15 @@ export function useSpotifyPlayer(options?: UseSpotifyPlayerOptions) {
   const playbackQuery = useQuery({
     queryKey: ['playback-state', providerId],
     queryFn: async (): Promise<PlaybackState | null> => {
-      const data = await apiFetch<PlaybackResponse>(`/api/player/state?provider=${providerId}`);
+      const data = await apiFetch<PlaybackResponse>(`/api/player/state?provider=${providerId}`, {
+        suppressErrorDialog: true, // Background polling must not interrupt with a dialog
+      });
       return data.playback;
     },
     enabled: shouldPollPlaybackState,
-    refetchInterval: shouldPollPlaybackState ? POLL_INTERVAL : false,
+    refetchInterval: ({ state }: { state: { error: unknown; errorUpdatedAt: number } }) => (
+      shouldPollPlaybackState ? getPlaybackPollInterval(state.error, state.errorUpdatedAt) : false
+    ),
     staleTime: 2000,
     retry: false, // Don't retry on auth errors
   });

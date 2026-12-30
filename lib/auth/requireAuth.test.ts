@@ -31,6 +31,7 @@ describe('requireAuth', () => {
         spotify: {
           accessToken: 'valid-token-123',
           accessTokenExpires: Date.now() + 3600000,
+          credentialId: 'shared',
         },
       },
     } as any);
@@ -38,6 +39,7 @@ describe('requireAuth', () => {
     const session = await requireAuth();
 
     expect(session.accessToken).toBe('valid-token-123');
+    expect(session.credentialId).toBe('shared');
     expect(session.user?.name).toBe('Test User');
   });
 

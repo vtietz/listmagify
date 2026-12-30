@@ -4,6 +4,10 @@
  * - Exponential backoff with jitter for other transient errors
  */
 
+import { getProviderDisplayName } from '@/lib/music-provider/providerLabels';
+import { isMusicProviderId } from '@/lib/music-provider/providerId';
+import type { MusicProviderId } from '@/lib/music-provider/types';
+
 export type BackoffOptions = {
   maxRetries?: number;
   baseDelayMs?: number; // initial delay for exponential backoff
@@ -15,11 +19,16 @@ export type RateLimitLogContext = {
   requestPath?: string;
   providerId?: string;
   retryScope?: string;
+  /** Identifies the API key and endpoint a used-up quota applies to */
+  quotaKey?: string;
 };
 
 /**
  * Custom error for rate limit exceeded (429).
  * Includes retry information for client-side handling.
+ *
+ * `isQuotaExceeded`: the quota shared by all apps of the developer account is used up
+ * (Spotify Personal tier). This can take hours to reset, so waiting for it is pointless.
  */
 export class RateLimitError extends Error {
   public readonly retryAfterMs: number;
@@ -27,13 +36,22 @@ export class RateLimitError extends Error {
   public readonly statusCode = 429;
   public readonly requestPath?: string;
 
-  constructor(retryAfterMs: number, requestPath?: string) {
+  public readonly isQuotaExceeded: boolean;
+  public readonly providerId: MusicProviderId;
+
+  constructor(
+    retryAfterMs: number,
+    requestPath?: string,
+    { isQuotaExceeded = false, providerId = 'spotify' }: { isQuotaExceeded?: boolean; providerId?: MusicProviderId } = {},
+  ) {
     const retryAt = new Date(Date.now() + retryAfterMs);
     const seconds = Math.ceil(retryAfterMs / 1000);
     const humanTime = formatRetryTime(seconds);
-    super(`Spotify rate limit exceeded. Retry after ${humanTime}.`);
+    super(`${getProviderDisplayName(providerId)} ${isQuotaExceeded ? 'quota' : 'rate limit'} exceeded. Retry after ${humanTime}.`);
     this.name = "RateLimitError";
     this.retryAfterMs = retryAfterMs;
+    this.isQuotaExceeded = isQuotaExceeded;
+    this.providerId = providerId;
     this.retryAt = retryAt;
     if (requestPath !== undefined) {
       this.requestPath = requestPath;
@@ -73,6 +91,7 @@ type RetryStreak = {
 
 const retryStreakByScope = new Map<string, RetryStreak>();
 const cooldownUntilByScope = new Map<string, number>();
+const quotaBlockedUntilByKey = new Map<string, number>();
 
 function parseRetryBudgetFromEnv(): number | undefined {
   const raw = process.env.PROVIDER_SAME_KIND_RETRY_ABORT_AFTER;
@@ -173,32 +192,74 @@ async function handleNetworkError(params: {
   return true;
 }
 
+/** Wait reported when a quota error does not say how long it lasts. */
+const DEFAULT_QUOTA_RETRY_MS = 60 * 60 * 1000;
+
+type QuotaContext = Pick<RateLimitLogContext, 'requestPath' | 'providerId' | 'quotaKey'>;
+
+function createRateLimitError({ requestPath, providerId }: QuotaContext, retryAfterMs: number, isQuotaExceeded = false): RateLimitError {
+  return new RateLimitError(retryAfterMs, requestPath, {
+    isQuotaExceeded,
+    ...(isMusicProviderId(providerId) ? { providerId } : {}),
+  });
+}
+
+function blockUntilQuotaResets(quotaKey: string, retryAfterMs: number): void {
+  const now = Date.now();
+  for (const [key, blockedUntil] of quotaBlockedUntilByKey) {
+    if (blockedUntil <= now) quotaBlockedUntilByKey.delete(key);
+  }
+  quotaBlockedUntilByKey.set(quotaKey, now + retryAfterMs);
+}
+
+/** Answers without a request while the endpoint's quota is known to be used up. */
+function throwIfQuotaBlocked(context: QuotaContext): void {
+  const blockedUntil = context.quotaKey ? quotaBlockedUntilByKey.get(context.quotaKey) : undefined;
+  const remainingMs = (blockedUntil ?? 0) - Date.now();
+  if (remainingMs > 0) {
+    throw createRateLimitError(context, remainingMs, true);
+  }
+}
+
+async function throwIfQuotaExceeded(res: Response, context: QuotaContext, logTag: string): Promise<void> {
+  const body = await res.clone().json().catch(() => null);
+  if (body?.error?.reason !== 'QUOTA_EXCEEDED') return;
+
+  const retryAfterSec = Number(res.headers.get('Retry-After') || NaN);
+  console.warn(`${logTag} quota exceeded, not retrying`);
+  const retryAfterMs = Number.isFinite(retryAfterSec) ? retryAfterSec * 1000 : DEFAULT_QUOTA_RETRY_MS;
+  if (context.quotaKey) blockUntilQuotaResets(context.quotaKey, retryAfterMs);
+  throw createRateLimitError(context, retryAfterMs, true);
+}
+
 async function handleRateLimitResponse(params: {
   res: Response;
   attempt: number;
   cfg: Required<BackoffOptions>;
-  requestPath: string | undefined;
+  context: QuotaContext;
   logTag: string;
   maxWaitMs: number;
   shouldAbortForStreak: (kind: RetryKind) => boolean;
   noteCooldown: (delayMs: number) => void;
 }): Promise<boolean> {
-  const { res, attempt, cfg, requestPath, logTag, maxWaitMs, shouldAbortForStreak, noteCooldown } = params;
+  const { res, attempt, cfg, context, logTag, maxWaitMs, shouldAbortForStreak, noteCooldown } = params;
+  await throwIfQuotaExceeded(res, context, logTag);
+
   const delayMs = getRetryAfterDelayMs(res.headers.get('Retry-After'), attempt, cfg);
   noteCooldown(delayMs);
 
   if (shouldAbortForStreak('rate-limit')) {
-    throw new RateLimitError(delayMs, requestPath);
+    throw createRateLimitError(context, delayMs);
   }
 
   if (delayMs > maxWaitMs) {
     console.warn(`${logTag} 429 with long wait (${Math.ceil(delayMs / 1000)}s), throwing RateLimitError`);
-    throw new RateLimitError(delayMs, requestPath);
+    throw createRateLimitError(context, delayMs);
   }
 
   if (attempt > cfg.maxRetries) {
     console.warn(`${logTag} 429 and maxRetries reached, throwing RateLimitError`);
-    throw new RateLimitError(delayMs, requestPath);
+    throw createRateLimitError(context, delayMs);
   }
 
   console.warn(`${logTag} 429 received, retry after ${delayMs}ms (attempt ${attempt}/${cfg.maxRetries})`);
@@ -237,7 +298,7 @@ async function resolveRetryDecision(params: {
   res: Response;
   attempt: number;
   cfg: Required<BackoffOptions>;
-  requestPath: string | undefined;
+  context: QuotaContext;
   logTag: string;
   maxWaitMs: number;
   shouldAbortForStreak: (kind: RetryKind) => boolean;
@@ -247,7 +308,7 @@ async function resolveRetryDecision(params: {
     res,
     attempt,
     cfg,
-    requestPath,
+    context,
     logTag,
     maxWaitMs,
     shouldAbortForStreak,
@@ -263,7 +324,7 @@ async function resolveRetryDecision(params: {
       res,
       attempt,
       cfg,
-      requestPath,
+      context,
       logTag,
       maxWaitMs,
       shouldAbortForStreak,
@@ -301,7 +362,8 @@ export async function withRateLimitRetry(
     sameKindAbortAfterRetries,
   };
   const maxWaitMs = 60 * 60 * 1000;
-  const { requestPath, logTag, retryScope } = buildRateLimitContext(requestPathOrContext);
+  const { context, logTag, retryScope } = buildRateLimitContext(requestPathOrContext);
+  throwIfQuotaBlocked(context);
 
   const shouldAbortForStreak = (kind: RetryKind): boolean => {
     const streak = noteRetry(retryScope, kind);
@@ -332,7 +394,7 @@ export async function withRateLimitRetry(
       res,
       attempt,
       cfg,
-      requestPath,
+      context,
       logTag,
       maxWaitMs,
       shouldAbortForStreak,

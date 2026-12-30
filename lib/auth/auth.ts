@@ -16,6 +16,7 @@ import { persistProviderTokens, deleteProviderTokens, markTokenStatus, getProvid
 import { setProviderAccountEmail, setProviderAccountEmailIfMissing } from '@/lib/auth/tokenNotificationStore';
 import { isTokenEncryptionAvailable, warnIfTokenEncryptionMissing } from '@/lib/auth/tokenEncryption';
 import { resetCircuitBreaker } from '@/lib/auth/refreshCircuitBreaker';
+import { getCredentialId } from '@/lib/auth/credentialId';
 import { prefixedUserId } from '@/lib/auth/sessionUserIds';
 
 const FALLBACK_PROVIDER_ID = getFallbackMusicProviderId();
@@ -26,6 +27,15 @@ warnIfTokenEncryptionMissing('web-auth');
 // Single-flight refresh lock — prevents concurrent JWT callbacks from racing
 // on the same refresh token.
 // ---------------------------------------------------------------------------
+
+/** What the session, and therefore the browser, gets to know about a provider token. */
+type SessionProviderToken = {
+  accessToken?: string;
+  accessTokenExpires?: number;
+  error?: string;
+  isByok?: boolean;
+  credentialId?: string;
+};
 
 type RefreshResult = {
   tokens: ProviderTokenStore;
@@ -531,20 +541,22 @@ export const authOptions: AuthOptions = {
             return result;
           }
 
-          const mappedProviderToken: { accessToken?: string; accessTokenExpires?: number; error?: string; isByok?: boolean } = {
+          const credentialId = getCredentialId(providerToken);
+          const mappedProviderToken: SessionProviderToken = {
             ...(typeof providerToken.accessToken === 'string' ? { accessToken: providerToken.accessToken } : {}),
             ...(typeof providerToken.accessTokenExpires === 'number'
               ? { accessTokenExpires: providerToken.accessTokenExpires }
               : {}),
             ...(typeof providerToken.error === 'string' ? { error: providerToken.error } : {}),
             ...(providerToken.isByok ? { isByok: true } : {}),
+            ...(credentialId ? { credentialId } : {}),
           };
 
           result[providerId] = mappedProviderToken;
 
           return result;
         },
-        {} as Record<string, { accessToken?: string; accessTokenExpires?: number; error?: string; isByok?: boolean }>
+        {} as Record<string, SessionProviderToken>
       );
       (session as any).providerErrors = providerErrors;
       (session as any).providerAccountIds = typedToken.providerAccountIds ?? {};

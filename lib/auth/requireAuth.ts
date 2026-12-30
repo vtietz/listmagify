@@ -36,6 +36,8 @@ export interface AuthenticatedSession {
   accessToken: string;
   accessTokenExpires?: number;
   providerId?: MusicProviderId;
+  /** Identifies the API key in use, see getCredentialId */
+  credentialId?: string;
 }
 
 function getE2ESession(): AuthenticatedSession | null {
@@ -59,6 +61,7 @@ type SessionProviderToken = {
   accessToken?: string;
   accessTokenExpires?: number;
   error?: string;
+  credentialId?: string;
 };
 
 function getProviderTokenFromSession(session: any, providerId: MusicProviderId): SessionProviderToken | null {
@@ -71,6 +74,7 @@ function getProviderTokenFromSession(session: any, providerId: MusicProviderId):
     accessToken: providerToken.accessToken,
     accessTokenExpires: providerToken.accessTokenExpires,
     error: providerToken.error,
+    credentialId: providerToken.credentialId,
   };
 }
 
@@ -115,12 +119,14 @@ function buildAuthenticatedSession(params: {
   accessToken: string;
   accessTokenExpires?: number | undefined;
   providerId?: MusicProviderId | undefined;
+  credentialId?: string | undefined;
 }): AuthenticatedSession {
   return {
     accessToken: params.accessToken,
     ...(params.user ? { user: params.user } : {}),
     ...(typeof params.accessTokenExpires === 'number' ? { accessTokenExpires: params.accessTokenExpires } : {}),
     ...(params.providerId ? { providerId: params.providerId } : {}),
+    ...(params.credentialId ? { credentialId: params.credentialId } : {}),
   };
 }
 
@@ -141,6 +147,7 @@ function requireSessionForProvider(session: any, typedSession: any, providerId: 
       accessToken: selectedProviderToken.accessToken,
       accessTokenExpires: selectedProviderToken.accessTokenExpires,
       providerId,
+      credentialId: selectedProviderToken.credentialId,
     });
   }
 
@@ -155,6 +162,7 @@ function requireDefaultSession(session: any, typedSession: any): AuthenticatedSe
       accessToken: defaultProviderToken.token.accessToken!,
       accessTokenExpires: defaultProviderToken.token.accessTokenExpires,
       providerId: defaultProviderToken.providerId,
+      credentialId: defaultProviderToken.token.credentialId,
     });
   }
 
@@ -194,6 +202,7 @@ async function tryRestoreFromDb(): Promise<any | null> {
         tokenResults[pid] = {
           accessToken: dbSession.accessToken,
           accessTokenExpires: dbSession.accessTokenExpires,
+          credentialId: dbSession.credentialId,
         };
       }
     }

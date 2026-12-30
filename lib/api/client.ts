@@ -149,6 +149,7 @@ function mapResponseToProviderAuthError(
       data.code,
       data.message,
       data.retryAfterMs,
+      { quotaExceeded: data.quotaExceeded ?? false },
     );
   }
 
@@ -175,6 +176,8 @@ function mapResponseToProviderAuthError(
 }
 
 function publishProviderAuthError(error: ProviderAuthError): void {
+  // Being rate limited does not mean being signed out.
+  if (error.code === 'rate_limited') return;
   providerAuthRegistry.setFromAuthError(error);
 }
 
@@ -370,24 +373,22 @@ function handleUnauthorizedResponse(data: any): never {
   throw new AccessTokenExpiredError(data.error || "Session expired");
 }
 
-function handleRateLimitResponse(
+function reportRateLimit(
   response: Response,
   data: any,
   request: RequestErrorContext,
   shouldOpenErrorDialog: boolean,
-): never {
+): { message: string; retryAfterMs: number } {
   const retryAfter = response.headers.get("Retry-After");
   const retryAfterMs = retryAfter ? parseInt(retryAfter, 10) * 1000 : 60 * 60 * 1000;
   const rateLimitError = createRateLimitError(
     retryAfterMs,
     request.requestPath,
     getProviderDisplayName(request.providerId),
+    data?.quotaExceeded === true,
   );
-  reportError(rateLimitError);
-  if (shouldOpenErrorDialog) {
-    useErrorStore.getState().openDialog(rateLimitError);
-  }
-  throw new RateLimitApiError(rateLimitError.message, retryAfterMs, data);
+  reportAndOpenDialog(rateLimitError, shouldOpenErrorDialog);
+  return { message: rateLimitError.message, retryAfterMs };
 }
 
 function resolveErrorMessage(response: Response, data: any): string {
@@ -438,6 +439,14 @@ type ApiResponseHandlingOptions = {
   shouldOpenErrorDialog: boolean;
 };
 
+function toRequestErrorContext(options: ApiResponseHandlingOptions): RequestErrorContext {
+  return {
+    requestPath: options.requestPath,
+    method: options.requestMethod,
+    providerId: getRequestProviderId(options.resolvedUrl, options.providerId),
+  };
+}
+
 function maybeHandleProviderAuthError(
   response: Response,
   data: any,
@@ -451,6 +460,11 @@ function maybeHandleProviderAuthError(
   const providerAuthError = mapResponseToProviderAuthError(response, data, providerId);
   if (!providerAuthError) {
     return;
+  }
+
+  // No inline login prompt appears for a rate limit, so it needs the usual error message.
+  if (response.status === 429) {
+    reportRateLimit(response, data, toRequestErrorContext(options), options.shouldOpenErrorDialog);
   }
 
   publishProviderAuthError(providerAuthError);
@@ -474,7 +488,8 @@ function maybeHandleRateLimit(
   shouldOpenErrorDialog: boolean,
 ): void {
   if (response.status === 429) {
-    handleRateLimitResponse(response, data, request, shouldOpenErrorDialog);
+    const { message, retryAfterMs } = reportRateLimit(response, data, request, shouldOpenErrorDialog);
+    throw new RateLimitApiError(message, retryAfterMs, data);
   }
 }
 
@@ -485,11 +500,7 @@ function handleApiResponse<T>(
 ): T {
   maybeHandleProviderAuthError(response, data, options);
   maybeHandleUnauthorized(response, data, options.perPanelInlineLoginEnabled);
-  const request: RequestErrorContext = {
-    requestPath: options.requestPath,
-    method: options.requestMethod,
-    providerId: getRequestProviderId(options.resolvedUrl, options.providerId),
-  };
+  const request = toRequestErrorContext(options);
   maybeHandleRateLimit(response, data, request, options.shouldOpenErrorDialog);
 
   if (!response.ok) {

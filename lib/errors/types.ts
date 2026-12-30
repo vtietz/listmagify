@@ -119,7 +119,8 @@ export function createAppError(
 export function createRateLimitError(
   retryAfterMs: number,
   requestPath?: string,
-  providerName = 'The music provider'
+  providerName = 'The music provider',
+  isQuotaExceeded = false
 ): AppError {
   const retryAfterSeconds = Math.ceil(retryAfterMs / 1000);
   const retryAt = new Date(Date.now() + retryAfterMs).toISOString();
@@ -139,8 +140,10 @@ export function createRateLimitError(
   }
   
   return createAppError({
-    message: `${providerName} rate limit reached. Please wait ${waitTime} before trying again.`,
-    details: `${providerName} has temporarily blocked requests due to rate limiting. This usually happens after many rapid API calls. The app will automatically retry when the limit resets.`,
+    message: `${providerName} ${isQuotaExceeded ? 'quota' : 'rate limit'} reached. Please wait ${waitTime} before trying again.`,
+    details: isQuotaExceeded
+      ? `The request quota of the ${providerName} API key in use is used up. It is shared by all apps of the same developer account and resets on its own.`
+      : `${providerName} has temporarily blocked requests due to rate limiting. This usually happens after many rapid API calls. The app will automatically retry when the limit resets.`,
     suggestByok: true,
     category: 'rate_limit',
     severity: 'warning',

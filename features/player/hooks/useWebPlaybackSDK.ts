@@ -263,12 +263,12 @@ export function useWebPlaybackSDK(): UseWebPlaybackSDKResult {
     }
   }, [setWebPlayerDeviceId, setWebPlayerReady]);
 
-  // NOTE: Web Playback SDK may require extended quota mode for new Spotify apps
+  // NOTE: Web Playback SDK may require Spotify's Business tier
   // as of Nov 27, 2024. Disabled auto-initialization for now.
   // See: https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api
-  // To enable, uncomment the useEffect below and ensure your app has extended quota mode.
+  // To enable, uncomment the useEffect below and ensure your app is on the Business tier.
   
-  // Initialize on mount when authenticated - DISABLED for dev mode apps
+  // Initialize on mount when authenticated - DISABLED for Personal tier apps
   // useEffect(() => {
   //   if (authenticated) {
   //     initialize();

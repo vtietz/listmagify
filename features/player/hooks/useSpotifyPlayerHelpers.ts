@@ -4,6 +4,13 @@ import { usePlayerStore, type PlaybackContext } from './usePlayerStore';
 
 export const POLL_INTERVAL = 5000; // Poll playback state every 5 seconds
 
+/** Pauses polling until a rate limit or used-up quota has reset. */
+export function getPlaybackPollInterval(error: unknown, errorUpdatedAt: number): number {
+  const retryAfterMs = (error as { retryAfterMs?: unknown } | null)?.retryAfterMs;
+  if (typeof retryAfterMs !== 'number') return POLL_INTERVAL;
+  return Math.max(POLL_INTERVAL, errorUpdatedAt + retryAfterMs - Date.now());
+}
+
 export interface DevicesResponse {
   devices: PlaybackDevice[];
 }

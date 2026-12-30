@@ -80,7 +80,8 @@ async function runWithRateLimitRetry<T>(operation: () => Promise<T>, maxAttempts
       return await operation();
     } catch (error) {
       const retryAfterMs = parseRetryAfterMsFromError(error);
-      if (!retryAfterMs || attempt >= maxAttempts) {
+      const isQuotaExceeded = error instanceof RateLimitError && error.isQuotaExceeded;
+      if (!retryAfterMs || isQuotaExceeded || attempt >= maxAttempts) {
         throw error;
       }
 

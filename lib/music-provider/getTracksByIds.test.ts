@@ -48,20 +48,28 @@ describe('tidal getTracksByIds', () => {
 });
 
 describe('spotify getTracksByIds', () => {
-  it('fetches each valid track and skips missing ones', async () => {
+  it('fetches valid tracks in one request and skips missing ones', async () => {
     const found = '4uLU6hMCjMI75M1A2tKUQC';
     const missing = '0000000000000000000000';
-    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async (input) => (
-      String(input).includes(found)
-        ? jsonResponse({ id: found, uri: `spotify:track:${found}`, name: 'Song', artists: [{ id: 'x', name: 'Band' }] })
-        : jsonResponse({ error: 'not found' }, 404)
-    ));
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
+      tracks: [{ id: found, uri: `spotify:track:${found}`, name: 'Song', artists: [{ id: 'x', name: 'Band' }] }, null],
+    }));
     const provider = createSpotifyProvider({ fetchImpl, getSession: getSession() });
 
     const tracks = await provider.getTracksByIds([found, missing, '123456']);
 
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(String(fetchImpl.mock.calls[0]![0])).toContain(`/tracks?ids=${found},${missing}`);
     expect(tracks.map((track) => track.id)).toEqual([found]);
     expect(tracks[0]!.artists).toEqual(['Band']);
+  });
+
+  it('splits long lists', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => jsonResponse({ tracks: [] }));
+    const provider = createSpotifyProvider({ fetchImpl, getSession: getSession() });
+
+    await provider.getTracksByIds(Array.from({ length: 51 }, (_, i) => String(i).padStart(22, '0')));
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });

@@ -7,7 +7,7 @@ describe('getOAuthErrorState', () => {
 
     expect(result.shouldOpen).toBe(true);
     expect(result.title).toBe('Access Denied');
-    expect(result.showDevModeHint).toBe(true);
+    expect(result.showPersonalAccessHint).toBe(true);
   });
 
   it('maps OAuth callback errors to a generic retry message', () => {
@@ -16,7 +16,7 @@ describe('getOAuthErrorState', () => {
     expect(result.shouldOpen).toBe(true);
     expect(result.title).toBe('Sign-In Failed');
     expect(result.description).toBe('Spotify sign-in could not be completed. Please try again.');
-    expect(result.showDevModeHint).toBe(false);
+    expect(result.showPersonalAccessHint).toBe(false);
   });
 
   it('maps OAuth callback errors with provider-specific messaging for TIDAL', () => {
@@ -25,7 +25,7 @@ describe('getOAuthErrorState', () => {
     expect(result.shouldOpen).toBe(true);
     expect(result.title).toBe('Sign-In Failed');
     expect(result.description).toBe('TIDAL sign-in could not be completed. Please try again.');
-    expect(result.showDevModeHint).toBe(false);
+    expect(result.showPersonalAccessHint).toBe(false);
   });
 
   it('maps configuration errors to configuration guidance', () => {
@@ -33,7 +33,7 @@ describe('getOAuthErrorState', () => {
 
     expect(result.shouldOpen).toBe(true);
     expect(result.title).toBe('Configuration Error');
-    expect(result.showDevModeHint).toBe(false);
+    expect(result.showPersonalAccessHint).toBe(false);
   });
 
   it('does not open dialog for unknown errors', () => {

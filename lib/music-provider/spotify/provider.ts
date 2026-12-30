@@ -59,8 +59,8 @@ import {
 /** /search `limit` maximum (reduced from 50 to 10 in Feb 2026). */
 const SEARCH_LIMIT_MAX = 10;
 
-/** Parallel single-track requests used by getTracksByIds. */
-const TRACK_FETCH_CONCURRENCY = 5;
+/** IDs per GET /tracks (removed in Feb 2026, back since Dec 2026; Personal allows up to 100). */
+const TRACKS_BATCH_SIZE = 50;
 
 const SPOTIFY_TRACK_ID_PATTERN = /^[A-Za-z0-9]{22}$/;
 
@@ -174,25 +174,21 @@ export function createSpotifyProvider(
       return mapSearchTracks(raw, boundedOffset);
     },
 
-    // The batch GET /tracks?ids= endpoint was removed (Feb 2026): fetch one by one.
     async getTracksByIds(trackIds: string[]): Promise<Track[]> {
       const ids = Array.from(new Set(trackIds)).filter((id) => SPOTIFY_TRACK_ID_PATTERN.test(id));
       const tracks: Track[] = [];
 
-      for (let i = 0; i < ids.length; i += TRACK_FETCH_CONCURRENCY) {
-        const chunk = ids.slice(i, i + TRACK_FETCH_CONCURRENCY);
-        const fetched = await Promise.all(chunk.map(async (id) => {
-          const response = await executeWithSession(`/tracks/${encodeURIComponent(id)}`, { method: 'GET' }, undefined, deps);
-          if (response.status === 400 || response.status === 404) {
-            return null;
-          }
-          if (!response.ok) {
-            throwProviderError(response, await readErrorText(response), 'getTracksByIds');
-          }
-          return mapPlaylistItemToTrack(await response.json());
-        }));
+      for (let i = 0; i < ids.length; i += TRACKS_BATCH_SIZE) {
+        const batch = ids.slice(i, i + TRACKS_BATCH_SIZE);
+        const response = await executeWithSession(`/tracks?ids=${batch.join(',')}`, { method: 'GET' }, undefined, deps);
+        if (!response.ok) {
+          throwProviderError(response, await readErrorText(response), 'getTracksByIds');
+        }
 
-        for (const track of fetched) {
+        // Unknown IDs come back as null.
+        const { tracks: found } = await response.json() as { tracks?: unknown[] };
+        for (const raw of found ?? []) {
+          const track = raw ? mapPlaylistItemToTrack(raw) : null;
           if (track?.id) {
             tracks.push(track);
           }

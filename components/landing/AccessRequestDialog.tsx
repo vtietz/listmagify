@@ -10,6 +10,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { SpotifyPersonalAccessLink } from '@/components/auth/SpotifyPersonalAccessLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -22,7 +23,7 @@ interface AccessRequestDialogProps {
 }
 
 /**
- * Dialog for users to request access to the app while in Spotify development mode.
+ * Dialog for users to request access to the app while it uses Spotify's Personal tier.
  * Collects name and email, sends request to backend which emails the admin.
  */
 export function AccessRequestDialog({ trigger, defaultOpen = false }: AccessRequestDialogProps) {
@@ -224,16 +225,7 @@ export function AccessRequestDialog({ trigger, defaultOpen = false }: AccessRequ
             <DialogHeader>
               <DialogTitle>Request Access</DialogTitle>
               <DialogDescription>
-                This app is currently in{' '}
-                <a
-                  href="https://developer.spotify.com/documentation/web-api/concepts/quota-modes"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline underline-offset-2 hover:text-foreground transition-colors"
-                >
-                  development mode
-                </a>{' '}
-                with limited user slots. 
+                This app uses Spotify&apos;s <SpotifyPersonalAccessLink />, which is limited to five approved users.
                 Enter your details below to request access. Filling out the motivation field increases your chances of approval.
               </DialogDescription>
             </DialogHeader>

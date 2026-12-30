@@ -72,6 +72,19 @@ function buildRetryScope(providerId: string, userId?: string): string {
   return `${providerId}:user:${userId}`;
 }
 
+/** Spotify IDs are 22 base62 characters. */
+const SPOTIFY_ID_SEGMENT = /\/[A-Za-z0-9]{22}(?=\/|$)/g;
+
+/**
+ * Quotas belong to an API key and count per endpoint, whichever playlist is requested.
+ * Without a known key, a used-up quota is not remembered.
+ */
+function buildQuotaContext(credentialId: string | undefined, method: string | undefined, path: string): { quotaKey?: string } {
+  if (!credentialId) return {};
+  const endpoint = path.replace(SPOTIFY_ID_SEGMENT, '/{id}');
+  return { quotaKey: `${DEFAULT_PROVIDER_ID}:${credentialId}:${method ?? 'GET'}:${endpoint}` };
+}
+
 export async function executeWithSession(
   path: string,
   init: RequestInit | undefined,
@@ -106,6 +119,7 @@ export async function executeWithSession(
         requestPath: safePath,
         providerId: DEFAULT_PROVIDER_ID,
         retryScope: buildRetryScope(DEFAULT_PROVIDER_ID, session.user?.id),
+        ...buildQuotaContext(session.credentialId, init?.method, safePath),
       }
     );
   };
@@ -136,7 +150,10 @@ export async function executeWithAccessToken(
         headers,
       }),
     opts?.backoff,
-    { requestPath: safePath, providerId: DEFAULT_PROVIDER_ID }
+    {
+      requestPath: safePath,
+      providerId: DEFAULT_PROVIDER_ID,
+    }
   );
 }
 

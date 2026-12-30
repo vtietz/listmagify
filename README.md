@@ -328,13 +328,13 @@ SPOTIFY_BYOK_ENABLED=true
 1. User clicks "Use Your Own API Key" on the landing page
 2. A dialog appears with step-by-step instructions to create a Spotify app
 3. User enters their Client ID and Client Secret
-4. Credentials are stored in browser localStorage (never sent to server)
+4. Credentials are stored in the browser's localStorage
 5. User clicks "Sign in with Your API Key" to authenticate
-6. The app uses their credentials for OAuth and API calls
+6. The server uses their credentials for OAuth and to refresh their access
 
 ### User Instructions
 
-Users need to:
+Users need Spotify Premium, and have to:
 1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
 2. Create a new app with these settings:
    - **Redirect URI**: `http://127.0.0.1:3000/api/auth/byok/callback` (or your production URL)
@@ -345,13 +345,13 @@ Users need to:
 |----------|-------------|---------|
 | `SPOTIFY_BYOK_ENABLED` | Enable/disable Spotify BYOK feature | `false` |
 
-**Privacy Note:** User credentials are stored only in their browser's localStorage. They are never transmitted to or stored on the server.
+**Privacy Note:** Credentials are saved in the browser's localStorage. On sign-in they are sent to the server, which keeps them encrypted with the session (and in the token database, if `TOKEN_ENCRYPTION_KEY` is set) to refresh the user's access. They never appear in URLs.
 
 ## Access Requests (Optional)
 
-When Listmagify is running in Spotify development mode (limited users), the landing page can show a "Request Access" button that sends an email to the admin with approval instructions.
+Spotify's [Personal tier](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers) (formerly Development Mode) limits an app to its owner and five approved users. While Listmagify uses it, the landing page can show a "Request Access" button that sends an email to the admin with approval instructions.
 
-Note: Access Requests currently apply to Spotify only. TIDAL does not require this development-mode allowlist flow.
+Note: Access Requests currently apply to Spotify only. TIDAL does not require this allowlist.
 
 To enable email delivery, configure SMTP and `CONTACT_EMAIL` in your `.env`.
 

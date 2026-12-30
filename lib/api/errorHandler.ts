@@ -108,6 +108,7 @@ function toProviderAuthErrorFromPayload(payload: ProviderAuthErrorPayload): Prov
     payload.code,
     payload.message,
     payload.retryAfterMs,
+    { quotaExceeded: payload.quotaExceeded ?? false },
   );
 }
 
@@ -124,6 +125,16 @@ function mapServerAuthError(
     mapServerAuthReasonToCode(error.reason),
     error.message,
   );
+}
+
+function mapRateLimitError(error: unknown): ProviderAuthError | null {
+  if (!(error instanceof RateLimitError)) {
+    return null;
+  }
+
+  return new ProviderAuthError(error.providerId, 'rate_limited', error.message, error.retryAfterMs, {
+    quotaExceeded: error.isQuotaExceeded,
+  });
 }
 
 function mapProviderApiError(error: unknown): ProviderAuthError | null {
@@ -198,6 +209,7 @@ export function mapApiErrorToProviderAuthError(
 
   return (
     mapServerAuthError(error, providerHint)
+    ?? mapRateLimitError(error)
     ?? mapProviderApiError(error)
     ?? mapAppRouteToProviderAuthError(error, providerHint)
     ?? mapProviderPayloadError(error)
@@ -211,6 +223,7 @@ export function toProviderAuthErrorPayload(error: ProviderAuthError): ProviderAu
     code: error.code,
     message: error.message,
     ...(typeof error.retryAfterMs === 'number' ? { retryAfterMs: error.retryAfterMs } : {}),
+    ...(error.quotaExceeded ? { quotaExceeded: true } : {}),
   };
 }
 
@@ -244,27 +257,6 @@ export function handleApiError(error: unknown): NextResponse {
   const authError = mapApiErrorToProviderAuthError(error);
   if (authError) {
     return toProviderAuthErrorResponse(authError);
-  }
-
-  // Handle rate limit errors specially
-  if (error instanceof RateLimitError) {
-    console.warn(`[api] Rate limit error: ${error.message}`);
-    return NextResponse.json(
-      {
-        error: error.message,
-        code: "RATE_LIMIT_EXCEEDED",
-        rateLimitInfo: {
-          retryAfterMs: error.retryAfterMs,
-          retryAt: error.retryAt.toISOString(),
-        },
-      },
-      {
-        status: 429,
-        headers: {
-          "Retry-After": Math.ceil(error.retryAfterMs / 1000).toString(),
-        },
-      }
-    );
   }
 
   // Handle other errors

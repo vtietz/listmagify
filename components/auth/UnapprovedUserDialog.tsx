@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { SpotifyPersonalAccessLink } from '@/components/auth/SpotifyPersonalAccessLink';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle } from 'lucide-react';
 import type { MusicProviderId } from '@/lib/music-provider/types';
@@ -29,7 +30,7 @@ type OAuthErrorState = {
   shouldOpen: boolean;
   title: string;
   description: string;
-  showDevModeHint: boolean;
+  showPersonalAccessHint: boolean;
 };
 
 function providerName(providerId: MusicProviderId | undefined): string {
@@ -44,7 +45,7 @@ export function getOAuthErrorState(error?: string, providerId: MusicProviderId =
       shouldOpen: false,
       title: 'Access Denied',
       description: `Your ${name} account may not be in the approved users list for this app.`,
-      showDevModeHint: providerId === 'spotify',
+      showPersonalAccessHint: providerId === 'spotify',
     };
   }
 
@@ -53,7 +54,7 @@ export function getOAuthErrorState(error?: string, providerId: MusicProviderId =
       shouldOpen: true,
       title: 'Access Denied',
       description: `Your ${name} account may not be in the approved users list for this app.`,
-      showDevModeHint: providerId === 'spotify',
+      showPersonalAccessHint: providerId === 'spotify',
     };
   }
 
@@ -62,7 +63,7 @@ export function getOAuthErrorState(error?: string, providerId: MusicProviderId =
       shouldOpen: true,
       title: 'Configuration Error',
       description: `There is a configuration issue with ${name} OAuth. Please contact the administrator.`,
-      showDevModeHint: false,
+      showPersonalAccessHint: false,
     };
   }
 
@@ -71,7 +72,7 @@ export function getOAuthErrorState(error?: string, providerId: MusicProviderId =
       shouldOpen: true,
       title: 'Sign-In Failed',
       description: `${name} sign-in could not be completed. Please try again.`,
-      showDevModeHint: false,
+      showPersonalAccessHint: false,
     };
   }
 
@@ -79,13 +80,13 @@ export function getOAuthErrorState(error?: string, providerId: MusicProviderId =
     shouldOpen: false,
     title: 'Access Denied',
     description: `Your ${name} account may not be in the approved users list for this app.`,
-    showDevModeHint: providerId === 'spotify',
+    showPersonalAccessHint: providerId === 'spotify',
   };
 }
 
 /**
  * Dialog shown when a user tries to log in but is not in the approved users list.
- * This happens when the app is in Spotify development mode.
+ * This happens when the app uses Spotify's Personal tier.
  */
 export function UnapprovedUserDialog({
   error,
@@ -115,19 +116,10 @@ export function UnapprovedUserDialog({
             </DialogTitle>
             <DialogDescription className="space-y-3 pt-2">
               {errorState.description}
-              {errorState.showDevModeHint && (
+              {errorState.showPersonalAccessHint && (
                 <>
                   <br />
-                  This app is currently in Spotify{' '}
-                  <a
-                    href="https://developer.spotify.com/documentation/web-api/concepts/quota-modes"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline underline-offset-2 hover:text-foreground transition-colors"
-                  >
-                    development mode
-                  </a>
-                  , which limits access to a specific list of approved users.
+                  This app uses Spotify&apos;s <SpotifyPersonalAccessLink />, which is limited to five approved users.
                 </>
               )}
             </DialogDescription>

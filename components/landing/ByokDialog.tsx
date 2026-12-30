@@ -253,7 +253,7 @@ function SpotifyByokInstructions({
 }) {
   return (
     <div className="rounded-lg bg-muted/50 p-3 sm:p-4 space-y-2 sm:space-y-3 text-sm">
-      <p className="font-medium">How to get your Spotify API credentials:</p>
+      <p className="font-medium">How to get your Spotify API credentials (requires Spotify Premium):</p>
       <ol className="list-decimal list-outside pl-5 space-y-1.5 sm:space-y-2 text-muted-foreground text-xs sm:text-sm">
         <li>
           Go to the{' '}

@@ -6,25 +6,29 @@ export interface ProviderAuthErrorPayload {
   code: ProviderAuthCode;
   message: string;
   retryAfterMs?: number;
+  /** The API key's request quota is used up, which can take hours to reset */
+  quotaExceeded?: boolean;
 }
 
 export class ProviderAuthError extends Error {
   readonly provider: ProviderId;
   readonly code: ProviderAuthCode;
   readonly retryAfterMs: number | undefined;
+  readonly quotaExceeded: boolean;
 
   constructor(
     provider: ProviderId,
     code: ProviderAuthCode,
     message: string,
     retryAfterMs?: number,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; quotaExceeded?: boolean },
   ) {
     super(message);
     this.name = 'ProviderAuthError';
     this.provider = provider;
     this.code = code;
     this.retryAfterMs = retryAfterMs;
+    this.quotaExceeded = options?.quotaExceeded ?? false;
 
     if (options?.cause !== undefined) {
       (this as Error & { cause?: unknown }).cause = options.cause;

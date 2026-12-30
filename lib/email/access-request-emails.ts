@@ -13,7 +13,7 @@ export async function sendApprovalEmail(name: string, email: string): Promise<vo
 
   const approveTemplate = process.env.ACCESS_REQUEST_APPROVE_EMAIL || `Hi {name},
 
-Thanks a lot for your interest in Listmagify. Since the app is currently running in Spotify's development mode, access is limited to a small allowlist of users. I've added you to that list, so you can now log in and start using the app.
+Thanks a lot for your interest in Listmagify. The app uses Spotify's Personal access, which is limited to five approved users. I've added you to that list, so you can now log in and start using the app.
 
 If you decide at any point that you're no longer using the app, it would be great if you could let me know so I can free up the slot for another user.
 
@@ -55,10 +55,10 @@ export async function sendRejectionEmail(name: string, email: string): Promise<v
 
 Thank you for your interest in Listmagify. 
 
-Unfortunately, we're unable to approve your access request at this time due to limited user slots in Spotify's development mode.
+Unfortunately, we're unable to approve your access request at this time because Spotify's Personal access is limited to five approved users.
 
 You can find more information about this limitation in Spotify's developer documentation: 
-https://developer.spotify.com/documentation/web-api/concepts/quota-modes
+https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers
 
 Your Listmagify Team`;
 
@@ -94,7 +94,7 @@ export async function sendRevokedEmail(name: string, email: string): Promise<voi
 
   const revokedTemplate = process.env.ACCESS_REQUEST_REVOKED_EMAIL || `Hi {name},
 
-Due to limited user slots in Spotify's development mode or your low activity, we've had to remove your access to Listmagify.
+Because Spotify's Personal access is limited to five approved users, or due to low activity, we've had to remove your access to Listmagify.
 
 If you'd like to use the app again, you're welcome to submit a new access request anytime.
 

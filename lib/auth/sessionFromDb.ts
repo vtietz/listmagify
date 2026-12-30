@@ -16,6 +16,7 @@ import {
   markTokenStatus,
   type StoredProviderToken,
 } from '@/lib/auth/tokenStore';
+import { getCredentialId } from '@/lib/auth/credentialId';
 import {
   REFRESH_BUFFER_MS,
   refreshSpotifyAccessToken,
@@ -52,33 +53,22 @@ export async function getSessionFromDb(
 // Internals
 // ---------------------------------------------------------------------------
 
-function buildSessionFromStored(
+function buildSession(
   userId: string,
   providerId: MusicProviderId,
-  stored: StoredProviderToken,
-): AuthenticatedSession {
-  return {
-    user: { id: userId },
-    accessToken: stored.accessToken,
-    ...(typeof stored.accessTokenExpires === 'number' ? { accessTokenExpires: stored.accessTokenExpires } : {}),
-    providerId,
-  };
-}
-
-function buildSessionFromRefreshed(
-  userId: string,
-  providerId: MusicProviderId,
-  refreshed: ProviderJwtToken,
+  token: ProviderJwtToken,
 ): AuthenticatedSession | null {
-  if (!refreshed.accessToken) {
+  if (!token.accessToken) {
     return null;
   }
 
+  const credentialId = getCredentialId(token);
   return {
     user: { id: userId },
-    accessToken: refreshed.accessToken,
-    ...(typeof refreshed.accessTokenExpires === 'number' ? { accessTokenExpires: refreshed.accessTokenExpires } : {}),
+    accessToken: token.accessToken,
+    ...(typeof token.accessTokenExpires === 'number' ? { accessTokenExpires: token.accessTokenExpires } : {}),
     providerId,
+    ...(credentialId ? { credentialId } : {}),
   };
 }
 
@@ -171,7 +161,7 @@ async function refreshAndPersist(
     }
 
     safePersistTokens(userId, providerId, stored, refreshed);
-    return buildSessionFromRefreshed(userId, providerId, refreshed);
+    return buildSession(userId, providerId, { ...jwtToken, ...refreshed });
   } catch (error) {
     if (isRevocationError(error)) {
       console.debug(`[sessionFromDb] Token revoked for ${providerId}, user=${userId}`);
@@ -204,7 +194,7 @@ async function getSessionFromDbInner(
 
   // Token is still fresh — return session directly
   if (tokenIsStillFresh(stored)) {
-    return buildSessionFromStored(userId, providerId, stored);
+    return buildSession(userId, providerId, storedTokenToProviderJwtToken(stored));
   }
 
   // Token expired or expiring — attempt refresh
