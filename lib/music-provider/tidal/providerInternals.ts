@@ -148,3 +148,50 @@ export async function deletePlaylistTrackItems(
     }
   }
 }
+
+/** Entries of `originalIds` that `presentIds` lacks, counting duplicates. */
+function findMissingIds(originalIds: string[], presentIds: string[]): string[] {
+  const available = new Map<string, number>();
+  presentIds.forEach((id) => available.set(id, (available.get(id) ?? 0) + 1));
+
+  return originalIds.filter((id) => {
+    const count = available.get(id) ?? 0;
+    available.set(id, count - 1);
+    return count <= 0;
+  });
+}
+
+/**
+ * Appends the tracks a failed rewrite removed but did not write back. The order may
+ * differ afterwards, but no track is lost.
+ *
+ * @throws ProviderApiError naming the number of lost tracks if they cannot be restored
+ */
+export async function restoreMissingTracks(
+  transport: ReturnType<typeof createTidalTransport>,
+  playlistId: string,
+  originalIds: string[],
+  cause: unknown,
+): Promise<void> {
+  let missingIds = originalIds;
+  try {
+    const present = await transport.fetchAllPlaylistItemReferences(playlistId);
+    missingIds = findMissingIds(
+      originalIds,
+      present.filter((reference) => reference.type === 'tracks').map((reference) => reference.id),
+    );
+    await appendPlaylistTracks(transport, playlistId, missingIds);
+  } catch (error) {
+    console.error('[tidal] failed to restore tracks after an incomplete rewrite', {
+      playlistId,
+      missingIds,
+      cause,
+      error,
+    });
+    throw new ProviderApiError(
+      `Rewriting the playlist failed and up to ${missingIds.length} tracks could not be restored.`,
+      cause instanceof ProviderApiError ? cause.status : 500,
+      'tidal',
+    );
+  }
+}

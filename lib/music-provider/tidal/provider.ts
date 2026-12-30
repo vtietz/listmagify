@@ -54,6 +54,7 @@ import {
   NATIVE_REORDER_FALLBACK_STATUSES,
   PLAYLIST_RELATIONSHIP_MAX_BATCH_SIZE,
   appendPlaylistTracks,
+  restoreMissingTracks,
   deletePlaylistTrackItems,
   fetchAllUserCollectionTrackIds,
   isNativeReorderEnabled,
@@ -388,6 +389,7 @@ export function createTidalProvider(dependencies: TidalProviderDependencies = {}
     },
 
     async replacePlaylistTracks(playlistId: string, trackUris: string[]): Promise<{ snapshotId: string }> {
+      const trackIds = trackUris.map(fromTrackUri);
       const existingReferences = await transport.fetchAllPlaylistItemReferences(playlistId);
       const removable = existingReferences
         .filter(
@@ -396,11 +398,13 @@ export function createTidalProvider(dependencies: TidalProviderDependencies = {}
         )
         .map((reference) => ({ id: reference.id, type: 'tracks' as const, meta: { itemId: reference.itemId } }));
 
-      await deletePlaylistTrackItems(transport, playlistId, removable, 'replacePlaylistTracks');
-
-      const trackIds = trackUris.map(fromTrackUri);
-      if (trackIds.length > 0) {
+      // TIDAL has no atomic replace, so a failure in between would leave tracks missing.
+      try {
+        await deletePlaylistTrackItems(transport, playlistId, removable, 'replacePlaylistTracks');
         await appendPlaylistTracks(transport, playlistId, trackIds);
+      } catch (error) {
+        await restoreMissingTracks(transport, playlistId, removable.map((item) => item.id), error);
+        throw error;
       }
 
       return { snapshotId: makeSnapshotId() };
