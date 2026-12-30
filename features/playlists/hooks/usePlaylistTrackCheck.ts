@@ -5,8 +5,8 @@
 
 import { useCallback } from 'react';
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import { playlistTracksInfinite } from '@/lib/api/queryKeys';
-import type { Track } from '@/lib/music-provider/types';
+import { playlistTracksInfiniteByProvider } from '@/lib/api/queryKeys';
+import type { MusicProviderId, Track } from '@/lib/music-provider/types';
 
 interface PlaylistTracksPage {
   tracks: Track[];
@@ -16,6 +16,11 @@ interface PlaylistTracksPage {
 }
 
 type InfinitePlaylistData = InfiniteData<PlaylistTracksPage>;
+
+export interface PlaylistRef {
+  playlistId: string;
+  providerId: MusicProviderId;
+}
 
 export interface TrackPosition {
   /** Track URI */
@@ -46,9 +51,9 @@ export function usePlaylistTrackCheck() {
   /**
    * Get all track URIs currently cached for a playlist.
    */
-  const getPlaylistTrackUris = useCallback((playlistId: string): Set<string> => {
+  const getPlaylistTrackUris = useCallback((playlistId: string, providerId: MusicProviderId): Set<string> => {
     const data = queryClient.getQueryData<InfinitePlaylistData>(
-      playlistTracksInfinite(playlistId)
+      playlistTracksInfiniteByProvider(playlistId, providerId)
     );
 
     if (!data?.pages) {
@@ -70,9 +75,13 @@ export function usePlaylistTrackCheck() {
   /**
    * Get track positions for given URIs in a playlist.
    */
-  const getTrackPositions = useCallback((playlistId: string, trackUris: string[]): TrackPosition[] => {
+  const getTrackPositions = useCallback((
+    playlistId: string,
+    providerId: MusicProviderId,
+    trackUris: string[]
+  ): TrackPosition[] => {
     const data = queryClient.getQueryData<InfinitePlaylistData>(
-      playlistTracksInfinite(playlistId)
+      playlistTracksInfiniteByProvider(playlistId, providerId)
     );
 
     if (!data?.pages) {
@@ -82,13 +91,12 @@ export function usePlaylistTrackCheck() {
     const uriSet = new Set(trackUris);
     const positions: TrackPosition[] = [];
 
-    for (const page of data.pages) {
-      for (const track of page.tracks) {
-        if (track.uri && uriSet.has(track.uri) && track.position !== undefined) {
-          positions.push({ uri: track.uri, position: track.position });
-        }
+    // Cached positions can be relative to their page, so count across pages instead.
+    data.pages.flatMap((page) => page.tracks).forEach((track, position) => {
+      if (track.uri && uriSet.has(track.uri)) {
+        positions.push({ uri: track.uri, position });
       }
-    }
+    });
 
     return positions;
   }, [queryClient]);
@@ -97,10 +105,10 @@ export function usePlaylistTrackCheck() {
    * Check which track URIs already exist in a playlist.
    */
   const checkDuplicates = useCallback((
-    playlistId: string,
+    { playlistId, providerId }: PlaylistRef,
     trackUris: string[]
   ): DuplicateCheckResult => {
-    const existingUris = getPlaylistTrackUris(playlistId);
+    const existingUris = getPlaylistTrackUris(playlistId, providerId);
 
     const duplicates: string[] = [];
     const newTracks: string[] = [];
@@ -114,7 +122,7 @@ export function usePlaylistTrackCheck() {
     }
 
     // Get positions for existing tracks
-    const existingPositions = getTrackPositions(playlistId, duplicates);
+    const existingPositions = getTrackPositions(playlistId, providerId, duplicates);
 
     return {
       playlistId,
@@ -128,10 +136,10 @@ export function usePlaylistTrackCheck() {
    * Check duplicates across multiple playlists.
    */
   const checkDuplicatesMultiple = useCallback((
-    playlistIds: string[],
+    playlists: PlaylistRef[],
     trackUris: string[]
   ): DuplicateCheckResult[] => {
-    return playlistIds.map(playlistId => checkDuplicates(playlistId, trackUris));
+    return playlists.map((playlist) => checkDuplicates(playlist, trackUris));
   }, [checkDuplicates]);
 
   /**
@@ -139,7 +147,7 @@ export function usePlaylistTrackCheck() {
    * Returns summary info about duplicates found.
    */
   const checkForAnyDuplicates = useCallback((
-    playlistIds: string[],
+    playlists: PlaylistRef[],
     trackUris: string[]
   ): {
     hasDuplicates: boolean;
@@ -147,7 +155,7 @@ export function usePlaylistTrackCheck() {
     totalDuplicateCount: number;
     playlistsWithDuplicates: string[];
   } => {
-    const results = checkDuplicatesMultiple(playlistIds, trackUris);
+    const results = checkDuplicatesMultiple(playlists, trackUris);
     const playlistsWithDuplicates = results
       .filter(r => r.existingUris.length > 0)
       .map(r => r.playlistId);

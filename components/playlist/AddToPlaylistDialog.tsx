@@ -155,13 +155,13 @@ export function AddToPlaylistDialog({ isOpen, onClose, trackUri, trackName, trac
   const playlistsWithTrackFromCache = useMemo(() => {
     const result = new Set<string>();
     allPlaylists.forEach(playlist => {
-      const trackUris = getPlaylistTrackUris(playlist.id);
+      const trackUris = getPlaylistTrackUris(playlist.id, providerId);
       if (trackUris.has(trackUri)) {
         result.add(playlist.id);
       }
     });
     return result;
-  }, [allPlaylists, trackUri, getPlaylistTrackUris]);
+  }, [allPlaylists, trackUri, getPlaylistTrackUris, providerId]);
 
   // Combine cache state with pending changes (pendingVersion triggers recalc on mutations)
   const playlistsWithTrack = useMemo(() => {
@@ -379,7 +379,7 @@ export function AddToPlaylistDialog({ isOpen, onClose, trackUri, trackName, trac
             checkedPlaylists.add(playlist.id);
           }
           
-          const trackUris = getPlaylistTrackUris(playlist.id);
+          const trackUris = getPlaylistTrackUris(playlist.id, providerId);
           if (trackUris.has(trackUri)) {
             snapshot.add(playlist.id);
           }
@@ -489,19 +489,18 @@ export function AddToPlaylistDialog({ isOpen, onClose, trackUri, trackName, trac
     try {
       if (containsTrack) {
         // Get track positions for removal
-        const positions = getTrackPositions(playlist.id, [trackUri]);
+        const positions = getTrackPositions(playlist.id, providerId, [trackUri]).map(p => p.position);
         
         // Remove track from playlist using correct format
         await removeTracksMutation.mutateAsync({
+          providerId,
           playlistId: playlist.id,
-          tracks: [{
-            uri: trackUri,
-            positions: positions.length > 0 ? positions.map(p => p.position) : undefined,
-          }],
+          tracks: [positions.length > 0 ? { uri: trackUri, positions } : { uri: trackUri }],
         });
       } else {
         // Add track to end of playlist
         await addTracksMutation.mutateAsync({
+          providerId,
           playlistId: playlist.id,
           trackUris: [trackUri],
           position: undefined, // Add to end

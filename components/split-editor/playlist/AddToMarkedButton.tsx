@@ -469,11 +469,11 @@ export function AddToMarkedButton({
 
   // Check for duplicates and show appropriate dialog
   const checkAndProceed = useCallback(async () => {
-    const playlistIds = playlistsWithMarkers.map(([id]) => id);
-    const { hasDuplicates, results, playlistsWithDuplicates } = checkForAnyDuplicates(
-      playlistIds,
-      [trackUri]
-    );
+    const playlistRefs = playlistsWithMarkers.map(([playlistId]) => ({
+      playlistId,
+      providerId: resolveTargetProviderId(playlistId, panelProviderByPlaylistId),
+    }));
+    const { hasDuplicates, results, playlistsWithDuplicates } = checkForAnyDuplicates(playlistRefs, [trackUri]);
 
     if (hasDuplicates) {
       setDuplicateInfo({ results, playlistsWithDuplicates });
@@ -481,7 +481,7 @@ export function AddToMarkedButton({
     } else {
       await executeInsertion();
     }
-  }, [playlistsWithMarkers, trackUri, checkForAnyDuplicates, executeInsertion]);
+  }, [playlistsWithMarkers, panelProviderByPlaylistId, trackUri, checkForAnyDuplicates, executeInsertion]);
 
   const handleClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
