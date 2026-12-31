@@ -402,6 +402,7 @@ export function usePlaylistPanelState({ panelId, isDragSource }: UsePlaylistPane
     isLoading,
     isAutoLoading,
     isReloading,
+    isFullyLoaded: hasLoadedAll && !isReloading,
     error,
     isLikedPlaylist,
     hasMultipleContributors,

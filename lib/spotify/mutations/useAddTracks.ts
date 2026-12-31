@@ -78,7 +78,7 @@ export function useAddTracks() {
         cause: 'add',
       });
     },
-    onError: (
+    onError: async (
       error: Error, 
       params: AddTracksParams, 
       context: { previousData?: PlaylistTracksData } | undefined
@@ -93,6 +93,11 @@ export function useAddTracks() {
       }
 
       toast.error(error instanceof Error ? error.message : 'Failed to add tracks');
+
+      // Tracks are added in batches, so some may be in the playlist already.
+      await queryClient.invalidateQueries({
+        queryKey: playlistTracksInfiniteByProvider(params.playlistId, providerId),
+      });
     },
   });
 }

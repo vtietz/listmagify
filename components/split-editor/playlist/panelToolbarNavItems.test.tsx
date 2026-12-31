@@ -41,10 +41,10 @@ function buildParams(overrides: Partial<PanelToolbarNavItemsParams> = {}): Panel
 }
 
 describe('buildPanelToolbarNavItems', () => {
-  it('keeps all items inline-capable on non-phone devices', () => {
+  it('keeps all items except the CSV actions inline-capable on non-phone devices', () => {
     const items = buildPanelToolbarNavItems(buildParams());
 
-    expect(items.some((item) => item.menuOnly)).toBe(false);
+    expect(items.filter((item) => item.menuOnly).map((item) => item.id)).toEqual(['export-csv', 'import-csv']);
   });
 
   it('moves every item except clear-markers into the overflow menu on phones', () => {
@@ -55,5 +55,12 @@ describe('buildPanelToolbarNavItems', () => {
     expect(items.find((item) => item.id === 'close')?.menuOnly).toBe(true);
     expect(items.find((item) => item.id === 'reload')?.menuOnly).toBe(true);
     expect(items.find((item) => item.id === 'lock')?.menuOnly).toBe(true);
+  });
+
+  it.each([{ locked: true }, { isEditable: false }])('offers export but no import with %j', (overrides) => {
+    const ids = buildPanelToolbarNavItems(buildParams({ ...overrides, onExportCsv: vi.fn() })).map((item) => item.id);
+
+    expect(ids[ids.indexOf('lock') + 1]).toBe('export-csv');
+    expect(ids).not.toContain('import-csv');
   });
 });

@@ -14,6 +14,8 @@ import { useDndStateStore } from '@features/dnd';
 import { useProviderPanelGuardState } from '@/components/auth/ProviderPanelGuard';
 import { OverlaySignInCTA } from '@/components/auth/OverlaySignInCTA';
 import { PanelToolbar } from './PanelToolbar';
+import { usePlaylistCsv } from '@features/split-editor/playlist/hooks/usePlaylistCsv';
+import { ImportCsvDialog } from '@features/split-editor/playlist/ui/ImportCsvDialog';
 import { TableHeader } from '@features/split-editor/playlist/ui/TableHeader';
 import { VirtualizedTrackListContainer } from '../VirtualizedTrackListContainer';
 import { TRACK_ROW_HEIGHT } from '../constants';
@@ -299,6 +301,7 @@ function PlaylistPanelBody({
   const isSequentialMoving = state.sequentialMoveState.isMoving;
   const panelBlocked = isInteractionBlocked || isSequentialMoving;
   const showOverlay = isInteractionBlocked && !!guardReason;
+  const csv = usePlaylistCsv(state);
   return (
     <div
       data-testid="playlist-panel"
@@ -354,6 +357,8 @@ function PlaylistPanelBody({
           onSaveCurrentOrder={state.handleSaveCurrentOrder}
           onPlayFirst={state.handlePlayFirst}
           onDeleteDuplicates={state.handleDeleteAllDuplicates}
+          onExportCsv={csv.exportCsv}
+          onImportCsv={csv.openImport}
         />
 
         {isSequentialMoving && state.sequentialMoveState.progress && (
@@ -391,6 +396,18 @@ function PlaylistPanelBody({
           onReplace={state.handleSaveWithReplace}
           onPreserveDates={state.handleSaveWithPreserveDates}
         />
+
+        {csv.isImportOpen && state.playlistId && (
+          <ImportCsvDialog
+            providerId={state.providerId}
+            playlistId={state.playlistId}
+            playlistName={state.playlistName}
+            tracks={state.tracks}
+            isFullyLoaded={state.isFullyLoaded}
+            onBackup={csv.downloadCsv}
+            onClose={csv.closeImport}
+          />
+        )}
       </div>
     </div>
   );

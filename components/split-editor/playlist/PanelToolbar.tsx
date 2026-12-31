@@ -58,6 +58,8 @@ function PanelToolbarInner({
   onSaveCurrentOrder,
   onPlayFirst,
   onDeleteDuplicates,
+  onExportCsv,
+  onImportCsv,
 }: ResolvedPanelToolbarProps) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const { isUltraCompact, canSplitHorizontal } = useToolbarLayoutState(toolbarRef);
@@ -117,6 +119,8 @@ function PanelToolbarInner({
     autoScrollEnabled,
     toggleAutoScroll,
     onLockToggle,
+    onExportCsv,
+    onImportCsv,
     showSplitCommands,
     canSplitHorizontal,
     onSplitHorizontal,

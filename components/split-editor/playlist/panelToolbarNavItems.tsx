@@ -14,6 +14,8 @@ import {
   Play,
   Eraser,
   ArrowDownToLine,
+  Download,
+  Upload,
 } from 'lucide-react';
 import type { NavItem } from '@/components/ui/adaptive-nav';
 
@@ -42,6 +44,9 @@ export interface PanelToolbarNavItemsParams {
   autoScrollEnabled: boolean;
   toggleAutoScroll: () => void;
   onLockToggle: () => void;
+  /** Absent while the playlist is still loading */
+  onExportCsv?: (() => void) | undefined;
+  onImportCsv?: (() => void) | undefined;
   showSplitCommands: boolean;
   canSplitHorizontal: boolean;
   onSplitHorizontal: () => void;
@@ -273,6 +278,36 @@ function addClosePanelNavItem(items: NavItem[], params: PanelToolbarNavItemsPara
   });
 }
 
+function addCsvNavItems(items: NavItem[], params: PanelToolbarNavItemsParams): void {
+  if (!params.playlistId) {
+    return;
+  }
+
+  items.push({
+    id: 'export-csv',
+    icon: <Download className="h-4 w-4" />,
+    label: 'Export CSV',
+    onClick: () => params.onExportCsv?.(),
+    disabled: !params.onExportCsv,
+    title: 'Download the playlist as a CSV file',
+    group: 'panel',
+    menuOnly: true,
+  });
+
+  if (canEditTracks(params)) {
+    items.push({
+      id: 'import-csv',
+      icon: <Upload className="h-4 w-4" />,
+      label: 'Import CSV…',
+      onClick: () => params.onImportCsv?.(),
+      disabled: !params.onImportCsv,
+      title: 'Import tracks from a CSV file',
+      group: 'panel',
+      menuOnly: true,
+    });
+  }
+}
+
 function addPanelNavItems(items: NavItem[], params: PanelToolbarNavItemsParams): void {
   if (params.playlistId && params.showAutoScrollToggle) {
     items.push({
@@ -301,6 +336,7 @@ function addPanelNavItems(items: NavItem[], params: PanelToolbarNavItemsParams):
     });
   }
 
+  addCsvNavItems(items, params);
   addSplitNavItems(items, params);
   addClosePanelNavItem(items, params);
 }

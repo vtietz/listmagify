@@ -59,6 +59,8 @@ export interface PanelToolbarProps {
   onSaveCurrentOrder?: () => void;
   onPlayFirst?: () => void;
   onDeleteDuplicates?: () => void;
+  onExportCsv?: (() => void) | undefined;
+  onImportCsv?: (() => void) | undefined;
 }
 
 function createSelectionNavItem({
