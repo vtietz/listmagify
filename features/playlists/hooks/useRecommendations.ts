@@ -5,7 +5,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api/client';
-import type { Track } from '@/lib/music-provider/types';
+import type { MusicProviderId, Track } from '@/lib/music-provider/types';
 import type { Recommendation } from '@/lib/recs/score';
 
 interface RecommendationsResponse {
@@ -26,6 +26,11 @@ interface CaptureResponse {
   message?: string;
 }
 
+/** Scope a recs API URL to an explicit provider; without one apiFetch uses the global provider. */
+function withProvider(url: string, providerId?: MusicProviderId): string {
+  return providerId ? `${url}?provider=${providerId}` : url;
+}
+
 /**
  * Hook to fetch seed-based recommendations for selected tracks.
  * 
@@ -34,22 +39,24 @@ interface CaptureResponse {
  * @param playlistId - Optional playlist ID for context
  * @param enabled - Whether to enable the query
  * @param topN - Maximum number of recommendations to fetch (default: 20, max: 50)
+ * @param providerId - Provider the seed track IDs belong to
  */
 export function useSeedRecommendations(
   seedTrackIds: string[],
   excludeTrackIds: string[] = [],
   playlistId?: string,
   enabled: boolean = true,
-  topN: number = 20
+  topN: number = 20,
+  providerId?: MusicProviderId
 ) {
   return useQuery({
-    queryKey: ['recs', 'seed', seedTrackIds, excludeTrackIds, playlistId, topN],
+    queryKey: ['recs', 'seed', providerId, seedTrackIds, excludeTrackIds, playlistId, topN],
     queryFn: async (): Promise<RecommendationsResponse> => {
       if (seedTrackIds.length === 0) {
         return { recommendations: [], enabled: true };
       }
 
-      return apiFetch<RecommendationsResponse>('/api/recs/seed', {
+      return apiFetch<RecommendationsResponse>(withProvider('/api/recs/seed', providerId), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -114,13 +121,16 @@ export function useCapturePlaylist() {
       playlistId, 
       tracks,
       cooccurrenceOnly = false,
+      providerId,
     }: { 
       playlistId: string; 
       tracks: Track[];
       /** If true, only update co-occurrence edges (skip adjacency). Use for Liked Songs. */
       cooccurrenceOnly?: boolean;
+      /** Provider the tracks belong to */
+      providerId?: MusicProviderId;
     }) => {
-      return apiFetch<CaptureResponse>('/api/recs/capture', {
+      return apiFetch<CaptureResponse>(withProvider('/api/recs/capture', providerId), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ playlistId, tracks, cooccurrenceOnly }),

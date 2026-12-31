@@ -18,13 +18,17 @@ import { useQuery } from '@tanstack/react-query';
 import { useBrowsePanelStore, type BrowseTab } from '@features/split-editor/browse/hooks/useBrowsePanelStore';
 import { useSplitGridStore } from '@features/split-editor/stores/useSplitGridStore';
 import { ProviderPanelGuard } from '@/components/auth/ProviderPanelGuard';
-import { parseSelectionKey } from '@/lib/dnd/selection';
 import { cn } from '@/lib/utils';
 import { SearchPanel } from './SearchPanel';
 import { LastfmBrowseTab } from './LastfmBrowseTab';
 import { ListenBrainzBrowseTab } from './ListenBrainzBrowseTab';
 import { useListenBrainzStatus } from '@features/split-editor/browse/hooks/useListenBrainzTracks';
 import { resolveEffectiveBrowseTab } from '@features/split-editor/browse/model/resolveEffectiveBrowseTab';
+import {
+  getRecommendationSeedContext,
+  toRecommendationsPanelSeedProps,
+  type RecommendationSeedContext,
+} from '@features/split-editor/browse/model/getRecommendationSeedContext';
 import { RecommendationsPanel } from './RecommendationsPanel';
 import { Button } from '@/components/ui/button';
 import { Search, Radio, Headphones } from 'lucide-react';
@@ -40,33 +44,9 @@ interface BrowsePanelProps {
   isMobileOverlay?: boolean;
 }
 
-/** Extract selected track IDs from panels for recommendations */
-function useSelectedTrackIds(panels: ReturnType<typeof useSplitGridStore.getState>['panels']) {
-  return useMemo(() => {
-    const selectedIds: string[] = [];
-    let contextPlaylistId: string | undefined;
-    
-    for (const panel of panels) {
-      const selectionItems = panel.selection instanceof Set 
-        ? Array.from(panel.selection) 
-        : Array.isArray(panel.selection) ? panel.selection : [];
-      
-      for (const selectionKey of selectionItems) {
-        const parsed = parseSelectionKey(selectionKey);
-        if (parsed) selectedIds.push(parsed.trackId);
-      }
-      
-      if (panel.playlistId && !contextPlaylistId) {
-        contextPlaylistId = panel.playlistId;
-      }
-    }
-    
-    return {
-      selectedTrackIds: [...new Set(selectedIds)],
-      excludeTrackIds: [] as string[],
-      playlistId: contextPlaylistId,
-    };
-  }, [panels]);
+/** Derive recommendation seeds (with their provider) from panel selections */
+function useRecommendationSeed(panels: ReturnType<typeof useSplitGridStore.getState>['panels']) {
+  return useMemo(() => getRecommendationSeedContext(panels), [panels]);
 }
 
 /** Hook to check if Last.fm is enabled (and whether the status has loaded) */
@@ -198,14 +178,10 @@ function shouldShowRecommendations(
 
 function BrowseRecommendationsOnly({
   isMobileOverlay,
-  selectedTrackIds,
-  excludeTrackIds,
-  playlistId,
+  recsSeed,
 }: {
   isMobileOverlay: boolean;
-  selectedTrackIds: string[];
-  excludeTrackIds: string[];
-  playlistId?: string;
+  recsSeed: RecommendationSeedContext;
 }) {
   return (
     <div
@@ -215,9 +191,7 @@ function BrowseRecommendationsOnly({
       )}
     >
       <RecommendationsPanel
-        selectedTrackIds={selectedTrackIds}
-        excludeTrackIds={excludeTrackIds}
-        {...(playlistId ? { playlistId } : {})}
+        {...toRecommendationsPanelSeedProps(recsSeed)}
         isExpanded={true}
         onToggleExpand={() => {}}
         height={undefined}
@@ -321,9 +295,7 @@ function BrowsePanelLayout({
   isResizingRecs,
   onRecsResizeStart,
   onToggleRecsExpanded,
-  selectedTrackIds,
-  excludeTrackIds,
-  playlistId,
+  recsSeed,
   isOpen,
   inputRef,
   searchProviderId,
@@ -345,9 +317,7 @@ function BrowsePanelLayout({
   isResizingRecs: boolean;
   onRecsResizeStart: (e: React.MouseEvent) => void;
   onToggleRecsExpanded: () => void;
-  selectedTrackIds: string[];
-  excludeTrackIds: string[];
-  playlistId?: string;
+  recsSeed: RecommendationSeedContext;
   isOpen: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   searchProviderId: MusicProviderId;
@@ -393,9 +363,7 @@ function BrowsePanelLayout({
             <RecommendationsResizeHandle isResizing={isResizingRecs} onMouseDown={onRecsResizeStart} />
           ) : null}
           <RecommendationsPanel
-            selectedTrackIds={selectedTrackIds}
-            excludeTrackIds={excludeTrackIds}
-            {...(playlistId ? { playlistId } : {})}
+            {...toRecommendationsPanelSeedProps(recsSeed)}
             isExpanded={recsExpanded}
             onToggleExpand={onToggleRecsExpanded}
             height={recsExpanded ? recsHeight : undefined}
@@ -427,7 +395,7 @@ export function BrowsePanel({ defaultTab, isMobileOverlay = false }: BrowsePanel
   
   const { lastfmEnabled, isLastfmStatusLoaded } = useLastfmEnabled();
   const { listenbrainzEnabled, isStatusLoaded: isListenbrainzStatusLoaded } = useListenBrainzStatus();
-  const { selectedTrackIds, excludeTrackIds, playlistId } = useSelectedTrackIds(panels);
+  const recsSeed = useRecommendationSeed(panels);
   const { isResizing, handleResizeStart } = useHorizontalResize(width, setWidth);
   const { isResizing: isResizingRecs, handleResizeStart: handleRecsResizeStart } = useVerticalResize(recsHeight, setRecsHeight);
   
@@ -446,9 +414,7 @@ export function BrowsePanel({ defaultTab, isMobileOverlay = false }: BrowsePanel
     return (
       <BrowseRecommendationsOnly
         isMobileOverlay={isMobileOverlay}
-        selectedTrackIds={selectedTrackIds}
-        excludeTrackIds={excludeTrackIds}
-        {...(playlistId ? { playlistId } : {})}
+        recsSeed={recsSeed}
       />
     );
   }
@@ -459,7 +425,7 @@ export function BrowsePanel({ defaultTab, isMobileOverlay = false }: BrowsePanel
     lastfm: { enabled: lastfmEnabled, isLoaded: isLastfmStatusLoaded },
     listenbrainz: { enabled: listenbrainzEnabled, isLoaded: isListenbrainzStatusLoaded },
   });
-  const showRecs = shouldShowRecommendations(selectedTrackIds, effectiveTab, isMobileOverlay);
+  const showRecs = shouldShowRecommendations(recsSeed.selectedTrackIds, effectiveTab, isMobileOverlay);
 
   return (
     <BrowsePanelLayout
@@ -480,9 +446,7 @@ export function BrowsePanel({ defaultTab, isMobileOverlay = false }: BrowsePanel
       isResizingRecs={isResizingRecs}
       onRecsResizeStart={handleRecsResizeStart}
       onToggleRecsExpanded={toggleRecsExpanded}
-      selectedTrackIds={selectedTrackIds}
-      excludeTrackIds={excludeTrackIds}
-      {...(playlistId ? { playlistId } : {})}
+      recsSeed={recsSeed}
       isOpen={isOpen}
       inputRef={inputRef}
       searchProviderId={searchProviderId}

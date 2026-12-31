@@ -12,7 +12,7 @@ import { TRACK_ROW_HEIGHT, TRACK_ROW_HEIGHT_COMPACT } from '../constants';
 import { matchesAllWords } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import type { Track } from '@/lib/music-provider/types';
+import type { MusicProviderId, Track } from '@/lib/music-provider/types';
 import type { Recommendation } from '@/lib/recs/score';
 
 export type RecommendationItem = Recommendation;
@@ -402,8 +402,8 @@ export function useRecommendationTrackUris(recommendations: RecommendationItem[]
   );
 }
 
-export function useRecommendationActions(playlistId: string | undefined) {
-  const { toggleLiked } = useSavedTracksIndex();
+export function useRecommendationActions(playlistId: string | undefined, providerId?: MusicProviderId) {
+  const { toggleLiked } = useSavedTracksIndex(providerId);
   const dismissMutation = useDismissRecommendation();
 
   const handleToggleLiked = useCallback((trackId: string, currentlyLiked: boolean) => {

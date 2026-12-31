@@ -28,7 +28,7 @@ import { TrackRow } from '../TrackRow';
 import { makeCompositeId } from '@/lib/dnd/id';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import type { Track } from '@/lib/music-provider/types';
+import type { MusicProviderId, Track } from '@/lib/music-provider/types';
 
 export const RECS_PANEL_ID = 'recs-panel';
 const EMPTY_RECOMMENDATIONS: RecommendationItem[] = [];
@@ -37,6 +37,8 @@ interface RecommendationsPanelProps {
   selectedTrackIds: string[];
   excludeTrackIds?: string[];
   playlistId?: string;
+  /** Provider the selected track IDs belong to */
+  providerId?: MusicProviderId;
   isExpanded: boolean;
   onToggleExpand: () => void;
   height?: number | undefined;
@@ -47,13 +49,14 @@ export function RecommendationsPanel({
   selectedTrackIds,
   excludeTrackIds = [],
   playlistId,
+  providerId,
   isExpanded,
   onToggleExpand,
   height: _height = 300,
 }: RecommendationsPanelProps) {
   const isCompact = useHydratedCompactMode();
   const { isPhone } = useDeviceType();
-  const { isLiked } = useSavedTracksIndex();
+  const { isLiked } = useSavedTracksIndex(providerId);
   const containerRef = useRef<HTMLDivElement>(null);
   const panelWidth = usePanelWidth(containerRef);
 
@@ -79,7 +82,8 @@ export function RecommendationsPanel({
     excludeTrackIds,
     playlistId,
     isExpanded && selectedTrackIds.length > 0,
-    50
+    50,
+    providerId
   );
 
   const allRecommendations = useMemo(
@@ -107,7 +111,7 @@ export function RecommendationsPanel({
   const trackUris = useRecommendationTrackUris(recommendations);
   const { isTrackPlaying, isTrackLoading, playTrack, pausePlayback } = useTrackPlayback({ trackUris });
 
-  const { handleToggleLiked, handleDismiss } = useRecommendationActions(playlistId);
+  const { handleToggleLiked, handleDismiss } = useRecommendationActions(playlistId, providerId);
   const {
     recsSelection,
     onSelect: handleSelect,

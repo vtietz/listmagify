@@ -13,12 +13,16 @@
 
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { DndContext } from '@dnd-kit/core';
 import { useSplitGridStore } from '@features/split-editor/stores/useSplitGridStore';
 import type { PanelConfig } from '@features/split-editor/stores/useSplitGridStore';
 import { useBrowsePanelStore } from '@features/split-editor/browse/hooks/useBrowsePanelStore';
+import {
+  getRecommendationSeedContext,
+  toRecommendationsPanelSeedProps,
+} from '@features/split-editor/browse/model/getRecommendationSeedContext';
 import { useDndOrchestrator } from '@features/dnd/useDndOrchestrator';
 import { useSplitUrlSync } from '@features/split-editor/hooks/useSplitUrlSync';
 import { useSessionUser } from '@features/auth/hooks/useSessionUser';
@@ -353,6 +357,8 @@ function MobileOverlayContent({
   registerVirtualizer: Parameters<typeof SplitNodeView>[0]['onRegisterVirtualizer'];
   unregisterVirtualizer: Parameters<typeof SplitNodeView>[0]['onUnregisterVirtualizer'];
 }) {
+  const recsSeed = useMemo(() => getRecommendationSeedContext(panels), [panels]);
+
   return (
     <div className="mobile-panel-secondary border-t border-border">
       {activeOverlay === 'panel2' && hasPanel2 && (
@@ -374,13 +380,7 @@ function MobileOverlayContent({
       {activeOverlay === 'recs' && (
         <div className="h-full flex flex-col bg-background">
           <RecommendationsPanel
-            selectedTrackIds={panels.flatMap(p =>
-              Array.from(p.selection instanceof Set ? p.selection : [])
-                .map(key => key.split('::')[0])
-                .filter((id): id is string => !!id)
-            )}
-            excludeTrackIds={[]}
-            {...(panels.find(p => p.playlistId)?.playlistId ? { playlistId: panels.find(p => p.playlistId)!.playlistId! } : {})}
+            {...toRecommendationsPanelSeedProps(recsSeed)}
             isExpanded={true}
             onToggleExpand={() => {}}
             height={undefined}

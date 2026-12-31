@@ -89,11 +89,11 @@ export function usePlaylistDataSource(
     if (playlistId && hasLoadedAll && visibleTracks.length > 0 && capturedRef.current !== captureKey) {
       capturedRef.current = captureKey;
       capturePlaylist.mutate(
-        { playlistId, tracks: visibleTracks, cooccurrenceOnly: isLikedPlaylist },
+        { playlistId, tracks: visibleTracks, cooccurrenceOnly: isLikedPlaylist, providerId },
         { onError: () => {} }
       );
     }
-  }, [playlistId, isLikedPlaylist, hasLoadedAll, visibleTracks, snapshotId, capturePlaylist]);
+  }, [playlistId, isLikedPlaylist, hasLoadedAll, visibleTracks, snapshotId, capturePlaylist, providerId]);
 
   return {
     tracks: visibleTracks,
