@@ -96,7 +96,7 @@ export function AppShell({ headerTitle = "Listmagify", children }: AppShellProps
       </div>
     ),
     fixed: () => (
-      <FixedHeightLayout pathname={pathname} title={headerTitle} isPhone={isPhone}>
+      <FixedHeightLayout title={headerTitle} isPhone={isPhone}>
         {children}
       </FixedHeightLayout>
     ),
@@ -124,26 +124,25 @@ export function AppShell({ headerTitle = "Listmagify", children }: AppShellProps
   );
 }
 
+/**
+ * Fixed-height layout for /split-editor and /playlists/[id]. Both routes render
+ * SplitGrid, which owns its player (PlayerSection), so no player is mounted here.
+ */
 function FixedHeightLayout({
-  pathname,
   title,
   isPhone,
   children,
 }: {
-  pathname: string;
   title: string;
   isPhone: boolean;
   children: React.ReactNode;
 }) {
-  const isSplitEditor = pathname === '/split-editor';
-
   return (
     <div className="h-dvh flex flex-col bg-background text-foreground overflow-hidden">
       <Header title={title} />
       <main className="flex-1 min-h-0 overflow-hidden">
         <AnyAuthGuard>{children}</AnyAuthGuard>
       </main>
-      {!isPhone && !isSplitEditor && <PlayerWithSuspense />}
       {!isPhone && (
         <div className="flex-shrink-0 px-4 py-1 border-t border-border">
           <AppFooter />
