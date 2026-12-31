@@ -55,7 +55,10 @@ interface PendingState {
   markMatched: (pendingId: string) => void;
   markUnresolved: (pendingId: string, reason: string, candidate?: MatchCandidate, candidates?: MatchCandidate[]) => void;
   cancelPending: (pendingId: string) => void;
+  /** Remove a pending track whose real track is now in the playlist */
   removePending: (pendingId: string) => void;
+  /** Remove a pending track that was never added; later pending tracks move up */
+  discardPending: (pendingId: string) => void;
   markHidden: (pendingId: string, reason?: string) => void;
   unhide: (pendingId: string) => void;
   clearPlaylist: (playlistId: string) => void;
@@ -154,7 +157,15 @@ export const usePendingStateStore = create<PendingState>((set, get) => ({
           ...state.byPlaylist,
           [targetPlaylistId]: {
             ...current,
-            pending: [...current.pending, ...created],
+            // Keep positions of earlier pending tracks valid once these are inserted above them
+            pending: [
+              ...current.pending.map((track) => (
+                track.position >= position
+                  ? { ...track, position: track.position + payloads.length }
+                  : track
+              )),
+              ...created,
+            ],
           },
         },
       }, targetPlaylistId);
@@ -215,6 +226,37 @@ export const usePendingStateStore = create<PendingState>((set, get) => ({
       }
 
       return state;
+    });
+  },
+
+  discardPending: (pendingId) => {
+    const playlistState = Object.values(get().byPlaylist)
+      .find(({ pending }) => pending.some((item) => item.tempId === pendingId));
+    const discarded = playlistState?.pending.find((item) => item.tempId === pendingId);
+    if (!discarded) {
+      return;
+    }
+
+    get().removePending(pendingId);
+    set((state) => {
+      const current = state.byPlaylist[discarded.targetPlaylistId];
+      if (!current) {
+        return state;
+      }
+
+      return {
+        byPlaylist: {
+          ...state.byPlaylist,
+          [discarded.targetPlaylistId]: {
+            ...current,
+            pending: current.pending.map((track) => (
+              track.position > discarded.position
+                ? { ...track, position: track.position - 1 }
+                : track
+            )),
+          },
+        },
+      };
     });
   },
 

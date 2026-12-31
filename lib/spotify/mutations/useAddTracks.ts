@@ -12,6 +12,7 @@ import { eventBus } from '@/lib/sync/eventBus';
 import { toast } from '@/lib/ui/toast';
 import { DEFAULT_MUSIC_PROVIDER_ID } from '@/lib/music-provider/providerId';
 
+import { PartialAddError } from './partialAddError';
 import type { 
   AddTracksParams, 
   MutationResponse,
@@ -26,7 +27,7 @@ export function useAddTracks() {
       const providerId = params.providerId ?? DEFAULT_MUSIC_PROVIDER_ID;
       // Intentionally omit snapshotId to avoid stale snapshot errors
       // The Spotify API will operate on the current playlist state
-      return apiFetch(`/api/playlists/${params.playlistId}/tracks/add?provider=${providerId}`, {
+      const result = await apiFetch<MutationResponse | { error: string; addedCount: number }>(`/api/playlists/${params.playlistId}/tracks/add?provider=${providerId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -34,6 +35,11 @@ export function useAddTracks() {
           position: params.position,
         }),
       });
+
+      if ('addedCount' in result) {
+        throw new PartialAddError(result.error, result.addedCount);
+      }
+      return result;
     },
     onMutate: async (params: AddTracksParams) => {
       const providerId = params.providerId ?? DEFAULT_MUSIC_PROVIDER_ID;

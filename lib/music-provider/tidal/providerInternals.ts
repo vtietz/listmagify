@@ -1,3 +1,4 @@
+import { withAddedTrackCount } from '@/lib/music-provider/partialAdd';
 import { ProviderApiError } from '@/lib/music-provider/types';
 import { readJsonApiErrorDetails, fromTrackUri, type JsonApiDocument, type JsonApiIdentifier } from '@/lib/music-provider/tidal/jsonApi';
 import { createTidalTransport } from '@/lib/music-provider/tidal/transport';
@@ -109,23 +110,30 @@ export async function addPlaylistTracks(
 ): Promise<void> {
   const path = `/playlists/${encodeURIComponent(playlistId)}/relationships/items`;
 
-  for (let i = 0; i < trackIds.length; i += PLAYLIST_RELATIONSHIP_MAX_BATCH_SIZE) {
-    const batch = trackIds.slice(i, i + PLAYLIST_RELATIONSHIP_MAX_BATCH_SIZE);
-    const response = await transport.executeWithSession(
-      path,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          data: batch.map((trackId) => ({ id: trackId, type: 'tracks' })),
-          ...(positionBefore ? { meta: { positionBefore } } : {}),
-        }),
-      },
-      undefined,
-    );
+  let addedCount = 0;
 
-    if (!response.ok) {
-      throwProviderError(response, await readJsonApiErrorDetails(response), 'addPlaylistTracks');
+  try {
+    for (let i = 0; i < trackIds.length; i += PLAYLIST_RELATIONSHIP_MAX_BATCH_SIZE) {
+      const batch = trackIds.slice(i, i + PLAYLIST_RELATIONSHIP_MAX_BATCH_SIZE);
+      const response = await transport.executeWithSession(
+        path,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            data: batch.map((trackId) => ({ id: trackId, type: 'tracks' })),
+            ...(positionBefore ? { meta: { positionBefore } } : {}),
+          }),
+        },
+        undefined,
+      );
+
+      if (!response.ok) {
+        throwProviderError(response, await readJsonApiErrorDetails(response), 'addPlaylistTracks');
+      }
+      addedCount += batch.length;
     }
+  } catch (error) {
+    throw withAddedTrackCount(error, addedCount);
   }
 }
 

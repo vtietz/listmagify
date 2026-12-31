@@ -12,6 +12,7 @@ import {
   throwProviderError,
   type SpotifyProviderDependencies,
 } from '@/lib/music-provider/spotify/http';
+import { withAddedTrackCount } from '@/lib/music-provider/partialAdd';
 import { PLAYLIST_ITEMS_PAGE_LIMIT, playlistItemsPath, requireSnapshotId } from '@/lib/music-provider/spotify/mappers';
 
 type ResolvedSpotifyDependencies = Required<SpotifyProviderDependencies>;
@@ -266,19 +267,25 @@ export async function batchAddTracks(
 ): Promise<{ snapshotId: string }> {
   let snapshotId: string | null = null;
   let currentPosition = payload.position;
+  let addedCount = 0;
 
-  for (let i = 0; i < payload.trackUris.length; i += WRITE_BATCH_SIZE) {
-    const batch = payload.trackUris.slice(i, i + WRITE_BATCH_SIZE);
-    const requestBody = buildAddTracksRequestBody(batch, currentPosition, snapshotId ?? payload.snapshotId);
+  try {
+    for (let i = 0; i < payload.trackUris.length; i += WRITE_BATCH_SIZE) {
+      const batch = payload.trackUris.slice(i, i + WRITE_BATCH_SIZE);
+      const requestBody = buildAddTracksRequestBody(batch, currentPosition, snapshotId ?? payload.snapshotId);
 
-    if (typeof currentPosition === 'number') {
-      currentPosition += batch.length;
+      if (typeof currentPosition === 'number') {
+        currentPosition += batch.length;
+      }
+
+      snapshotId = (await sendItemsRequest(payload.playlistId, 'POST', requestBody, 'addTracks', deps)) ?? snapshotId;
+      addedCount += batch.length;
     }
 
-    snapshotId = (await sendItemsRequest(payload.playlistId, 'POST', requestBody, 'addTracks', deps)) ?? snapshotId;
+    return requireSnapshot(snapshotId, 'addTracks');
+  } catch (error) {
+    throw withAddedTrackCount(error, addedCount);
   }
-
-  return requireSnapshot(snapshotId, 'addTracks');
 }
 
 function buildAddTracksRequestBody(

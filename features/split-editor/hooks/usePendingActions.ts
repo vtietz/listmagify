@@ -6,9 +6,12 @@ import type { MusicProviderId } from '@/lib/music-provider/types';
 import type { Track } from '@/lib/music-provider/types';
 import type { TrackPayload } from '@features/dnd/model/types';
 import { useAddTracks } from '@/lib/spotify/playlistMutations';
+import { PartialAddError } from '@/lib/spotify/mutations/partialAddError';
+import { toast } from '@/lib/ui/toast';
 import { playlistTracksInfiniteByProvider } from '@/lib/api/queryKeys';
 import { applyAddToInfinitePages, applyRemoveToInfinitePages, type InfiniteData } from '@/lib/dnd/sortUtils';
-import { usePendingStateStore, toPendingTrackUri } from './state';
+import { usePendingStateStore, toPendingTrackUri, type PendingTrack } from './state';
+import { groupAdjacentPending, toProviderPosition } from './pendingInsertPlan';
 import { getMatchEngine } from '@/lib/matching/matchEngine';
 import type { MatchCandidate } from '@/lib/matching/providers';
 
@@ -26,23 +29,55 @@ interface EnqueuePendingParams {
   payloads: TrackPayload[];
 }
 
+interface MatchedInsert {
+  pendingId: string;
+  targetProviderId: MusicProviderId;
+  targetPlaylistId: string;
+  candidate: MatchCandidate;
+  /** Alternatives to keep offering if the add fails */
+  candidateOptions?: MatchCandidate[] | undefined;
+}
+
+/**
+ * Tail of the running inserts per playlist. Shared by all hook instances, because every
+ * track row has its own and positions are only correct if inserts don't overlap.
+ */
+const insertQueues = new Map<string, Promise<void>>();
+
+function runInPlaylistQueue(queueKey: string, task: () => Promise<void>): Promise<void> {
+  const previous = insertQueues.get(queueKey) ?? Promise.resolve();
+  const next = previous
+    .catch(() => undefined)
+    .then(task)
+    .finally(() => {
+      if (insertQueues.get(queueKey) === next) {
+        insertQueues.delete(queueKey);
+      }
+    });
+
+  insertQueues.set(queueKey, next);
+  return next;
+}
+
+/**
+ * Pending tracks whose add request is running, and whether the user canceled them meanwhile.
+ * They keep their place until the outcome is known, because the add may still succeed.
+ */
+const insertsInFlight = new Map<string, { canceled: boolean }>();
+
+function getProviderPosition(playlistId: string, position: number): number {
+  return toProviderPosition(position, usePendingStateStore.getState().getPendingForPlaylist(playlistId));
+}
+
 export function usePendingActions() {
   const queryClient = useQueryClient();
-  const matchedInsertQueueRef = useRef<Map<string, Promise<void>>>(new Map());
-  const matchedInsertBufferRef = useRef<Map<string, Array<{
-    pendingId: string;
-    targetProviderId: MusicProviderId;
-    targetPlaylistId: string;
-    position: number;
-    candidate: MatchCandidate;
-    enqueueOrder: number;
-  }>>>(new Map());
+  const matchedInsertBufferRef = useRef<Map<string, MatchedInsert[]>>(new Map());
   const matchedInsertTimerRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const addTracks = useAddTracks();
   const addPending = usePendingStateStore((state) => state.addPending);
-  const markMatched = usePendingStateStore((state) => state.markMatched);
   const markUnresolved = usePendingStateStore((state) => state.markUnresolved);
   const removePending = usePendingStateStore((state) => state.removePending);
+  const discardPending = usePendingStateStore((state) => state.discardPending);
 
   const removePendingTrackFromCache = useCallback((params: {
     providerId: MusicProviderId;
@@ -116,64 +151,66 @@ export function usePendingActions() {
     });
   }, [queryClient]);
 
-  const processMatchedInsertBatch = useCallback(async (batch: Array<{
-    pendingId: string;
-    targetProviderId: MusicProviderId;
-    targetPlaylistId: string;
-    position: number;
-    candidate: MatchCandidate;
-    enqueueOrder: number;
-  }>) => {
-    const activeBatch = batch.filter((entry) => findPendingById(entry.pendingId));
-    if (activeBatch.length === 0) {
+  const discardPendingTrack = useCallback((pending: PendingTrack) => {
+    discardPending(pending.tempId);
+    removePendingTrackFromCache({
+      providerId: pending.targetProvider,
+      playlistId: pending.targetPlaylistId,
+      pendingTrackId: pending.tempId,
+    });
+  }, [discardPending, removePendingTrackFromCache]);
+
+  const settleFailedInsert = useCallback((entry: MatchedInsert) => {
+    const pending = findPendingById(entry.pendingId);
+    if (pending && insertsInFlight.get(entry.pendingId)?.canceled) {
+      discardPendingTrack(pending);
       return;
     }
 
-    const sorted = [...activeBatch].sort((a, b) => {
-      const positionDiff = a.position - b.position;
-      if (positionDiff !== 0) return positionDiff;
-      return a.enqueueOrder - b.enqueueOrder;
+    markUnresolved(entry.pendingId, 'Failed to add matched track', entry.candidate, entry.candidateOptions);
+  }, [discardPendingTrack, findPendingById, markUnresolved]);
+
+  const insertMatchedGroup = useCallback(async (group: MatchedInsert[]) => {
+    // Read positions now: earlier inserts, new drops and cancellations may have changed them
+    const active = group.flatMap((entry) => {
+      const pending = findPendingById(entry.pendingId);
+      return pending ? [{ ...entry, position: pending.position }] : [];
     });
-    const first = sorted[0];
+    const first = active[0];
     if (!first) {
       return;
     }
 
+    active.forEach((entry) => insertsInFlight.set(entry.pendingId, { canceled: false }));
+    let addedCount = active.length;
     try {
       await addTracks.mutateAsync({
         providerId: first.targetProviderId,
         playlistId: first.targetPlaylistId,
-        trackUris: sorted.map((entry) => entry.candidate.trackUri),
-        position: first.position,
+        trackUris: active.map((entry) => entry.candidate.trackUri),
+        position: getProviderPosition(first.targetPlaylistId, first.position),
       });
-
-      sorted.forEach((entry) => {
-        if (!findPendingById(entry.pendingId)) {
-          return;
-        }
-
-        markMatched(entry.pendingId);
-        removePending(entry.pendingId);
-      });
-    } catch {
-      sorted.forEach((entry) => {
-        if (!findPendingById(entry.pendingId)) {
-          return;
-        }
-
-        markUnresolved(entry.pendingId, 'Failed to add matched track', entry.candidate);
-      });
+    } catch (error) {
+      addedCount = error instanceof PartialAddError ? error.addedCount : 0;
     }
-  }, [addTracks, findPendingById, markMatched, markUnresolved, removePending]);
 
-  const enqueueMatchedInsert = useCallback((entry: {
-    pendingId: string;
-    targetProviderId: MusicProviderId;
-    targetPlaylistId: string;
-    position: number;
-    candidate: MatchCandidate;
-    enqueueOrder: number;
-  }) => {
+    active.slice(0, addedCount).forEach((entry) => removePending(entry.pendingId));
+    active.slice(addedCount).forEach(settleFailedInsert);
+    active.forEach((entry) => insertsInFlight.delete(entry.pendingId));
+  }, [addTracks, findPendingById, removePending, settleFailedInsert]);
+
+  const processMatchedInsertBatch = useCallback(async (batch: MatchedInsert[]) => {
+    const positioned = batch.flatMap((entry) => {
+      const pending = findPendingById(entry.pendingId);
+      return pending ? [{ ...entry, tempId: entry.pendingId, position: pending.position }] : [];
+    });
+
+    for (const group of groupAdjacentPending(positioned)) {
+      await insertMatchedGroup(group);
+    }
+  }, [findPendingById, insertMatchedGroup]);
+
+  const enqueueMatchedInsert = useCallback((entry: MatchedInsert) => {
     const queueKey = `${entry.targetProviderId}:${entry.targetPlaylistId}`;
     const currentBatch = matchedInsertBufferRef.current.get(queueKey) ?? [];
     matchedInsertBufferRef.current.set(queueKey, [...currentBatch, entry]);
@@ -188,19 +225,7 @@ export function usePendingActions() {
       const buffered = matchedInsertBufferRef.current.get(queueKey) ?? [];
       matchedInsertBufferRef.current.delete(queueKey);
 
-      const previous = matchedInsertQueueRef.current.get(queueKey) ?? Promise.resolve();
-      const next = previous
-        .catch(() => undefined)
-        .then(async () => {
-          await processMatchedInsertBatch(buffered);
-        })
-        .finally(() => {
-          if (matchedInsertQueueRef.current.get(queueKey) === next) {
-            matchedInsertQueueRef.current.delete(queueKey);
-          }
-        });
-
-      matchedInsertQueueRef.current.set(queueKey, next);
+      void runInPlaylistQueue(queueKey, () => processMatchedInsertBatch(buffered));
     }, 75);
 
     matchedInsertTimerRef.current.set(queueKey, timer);
@@ -231,7 +256,7 @@ export function usePendingActions() {
 
     const engine = getMatchEngine();
 
-    pendingTracks.forEach((pendingTrack, enqueueOrder) => {
+    pendingTracks.forEach((pendingTrack) => {
       engine.enqueue({
         pendingId: pendingTrack.tempId,
         payload: pendingTrack.sourceMeta,
@@ -245,9 +270,7 @@ export function usePendingActions() {
             pendingId: pendingTrack.tempId,
             targetProviderId: params.targetProviderId,
             targetPlaylistId: params.targetPlaylistId,
-            position: pendingTrack.position,
             candidate,
-            enqueueOrder,
           });
         },
         onNeedsManualCheck: (candidate, candidates) => {
@@ -291,15 +314,16 @@ export function usePendingActions() {
       return;
     }
 
-    const engine = getMatchEngine();
-    engine.cancel(pendingId);
-    removePending(pendingId);
-    removePendingTrackFromCache({
-      providerId: pending.targetProvider,
-      playlistId: pending.targetPlaylistId,
-      pendingTrackId: pendingId,
-    });
-  }, [findPendingById, removePending, removePendingTrackFromCache]);
+    const inFlight = insertsInFlight.get(pendingId);
+    if (inFlight) {
+      inFlight.canceled = true;
+      toast.info('This track is already being added');
+      return;
+    }
+
+    getMatchEngine().cancel(pendingId);
+    discardPendingTrack(pending);
+  }, [findPendingById, discardPendingTrack]);
 
   const resolvePendingWithCandidate = useCallback(async (pendingId: string, candidate: MatchCandidate) => {
     const pending = findPendingById(pendingId);
@@ -307,27 +331,16 @@ export function usePendingActions() {
       return;
     }
 
-    const engine = getMatchEngine();
-    engine.cancel(pendingId);
+    getMatchEngine().cancel(pendingId);
 
-    try {
-      await addTracks.mutateAsync({
-        providerId: pending.targetProvider,
-        playlistId: pending.targetPlaylistId,
-        trackUris: [candidate.trackUri],
-        position: pending.position,
-      });
-
-      removePending(pendingId);
-    } catch {
-      markUnresolved(
-        pendingId,
-        'Failed to add selected match',
-        candidate,
-        pending.candidateOptions ?? [candidate],
-      );
-    }
-  }, [addTracks, findPendingById, markUnresolved, removePending]);
+    await runInPlaylistQueue(`${pending.targetProvider}:${pending.targetPlaylistId}`, () => insertMatchedGroup([{
+      pendingId,
+      targetProviderId: pending.targetProvider,
+      targetPlaylistId: pending.targetPlaylistId,
+      candidate,
+      candidateOptions: pending.candidateOptions,
+    }]));
+  }, [findPendingById, insertMatchedGroup]);
 
   return {
     enqueuePendingFromBrowseDrop,

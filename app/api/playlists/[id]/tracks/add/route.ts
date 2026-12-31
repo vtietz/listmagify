@@ -3,6 +3,7 @@ import { requireAuth } from '@/lib/auth/requireAuth';
 import { getMusicProviderHintFromRequest, resolveMusicProviderFromRequest } from '@/app/api/_shared/provider';
 import { noteSmartSyncPlaylistEdited } from '@/lib/sync/syncSchedule';
 import { ProviderApiError } from '@/lib/music-provider/types';
+import { getAddedTrackCount } from '@/lib/music-provider/partialAdd';
 import { logTrackAdd } from '@/lib/metrics/api-helpers';
 import type { MusicProvider } from '@/lib/music-provider/types';
 import type { MusicProviderId } from '@/lib/music-provider/types';
@@ -122,6 +123,24 @@ function mapTrackAddResponseError(
   );
 }
 
+/** 207: the first `addedCount` tracks are in the playlist, the rest are not. */
+function mapPartialAdd(
+  error: unknown,
+  addedCount: number,
+  providerId: MusicProviderId,
+  input: AddTracksInput
+): NextResponse {
+  console.error('[api/playlists/tracks/add] Partly added:', error);
+  logTrackAdd(input.playlistId, addedCount).catch(() => {});
+  noteSmartSyncPlaylistEdited(providerId, input.playlistId);
+
+  const reason = error instanceof Error ? error.message : 'Unknown error';
+  return NextResponse.json(
+    { error: `Only ${addedCount} of ${input.trackUris.length} tracks were confirmed as added: ${reason}`, addedCount },
+    { status: 207 }
+  );
+}
+
 async function addTrackBatches(
   provider: MusicProvider,
   providerId: MusicProviderId,
@@ -156,6 +175,11 @@ async function addTrackBatches(
 
     return result.snapshotId;
   } catch (error) {
+    const addedCount = getAddedTrackCount(error);
+    if (addedCount > 0) {
+      return mapPartialAdd(error, addedCount, providerId, input);
+    }
+
     if (error instanceof ProviderApiError) {
       return mapTrackAddResponseError(
         new Response(error.details ?? '', { status: error.status, statusText: error.message }),
@@ -190,7 +214,8 @@ function mapTrackAddThrownError(error: unknown): NextResponse {
  * Used for copy and move operations in the split grid.
  *
  * Body: { trackUris: string[], position?: number, snapshotId?: string }
- * Returns: { snapshotId: string } on success
+ * Returns: { snapshotId: string } on success,
+ *   or 207 { error, addedCount } when only the first `addedCount` tracks were added
  */
 export async function POST(
   request: NextRequest,

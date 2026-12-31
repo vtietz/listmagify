@@ -7,6 +7,7 @@ import { playlistTracksInfiniteByProvider } from '@/lib/api/queryKeys';
 vi.mock('@/lib/api/client', () => ({ apiFetch: vi.fn().mockRejectedValue(new Error('offline')) }));
 vi.mock('@/lib/ui/toast', () => ({ toast: { error: vi.fn() } }));
 
+import { apiFetch } from '@/lib/api/client';
 import { useAddTracks } from './useAddTracks';
 
 it('reloads the playlist before a failed add settles, as some tracks may have been added', async () => {
@@ -26,4 +27,18 @@ it('reloads the playlist before a failed add settles, as some tracks may have be
     ).rejects.toThrow('offline');
   });
   expect(loadTracks).toHaveBeenCalledTimes(2);
+});
+
+it('fails with the number of added tracks when only a part was added', async () => {
+  vi.mocked(apiFetch).mockResolvedValueOnce({ error: 'Only 1 of 2', addedCount: 1 });
+  const { result } = renderHook(() => useAddTracks(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+    ),
+  });
+
+  await act(async () => {
+    await expect(result.current.mutateAsync({ playlistId: 'p', trackUris: ['a', 'b'] }))
+      .rejects.toMatchObject({ name: 'PartialAddError', message: 'Only 1 of 2', addedCount: 1 });
+  });
 });
