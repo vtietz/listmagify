@@ -198,7 +198,7 @@ export function usePanelStoreBindings(
   const setPanelProvider = useSplitGridStore((state) => state.setPanelProvider);
   const setBrowseProviderId = useBrowsePanelStore((state) => state.setProviderId);
   const togglePanelLock = useSplitGridStore((state) => state.togglePanelLock);
-  const loadPlaylist = useSplitGridStore((state) => state.loadPlaylist);
+  const setPanelEditable = useSplitGridStore((state) => state.setPanelEditable);
   const selectPlaylist = useSplitGridStore((state) => state.selectPlaylist);
   const setSort = useSplitGridStore((state) => state.setSort);
 
@@ -277,7 +277,7 @@ export function usePanelStoreBindings(
     toggleSelection,
     setScroll,
     setSort,
-    loadPlaylist,
+    setPanelEditable,
     setSortKey,
     setSortDirection,
     setPanelDnDMode,

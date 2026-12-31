@@ -10,7 +10,12 @@
 
 import { useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { useSplitGridStore } from '@features/split-editor/stores/useSplitGridStore';
+import { isSameLayout } from '@features/split-editor/hooks/useSplitUrlSync';
+import {
+  createPanelConfig,
+  createPanelNode,
+  useSplitGridStore,
+} from '@features/split-editor/stores/useSplitGridStore';
 import { SplitGrid } from './SplitGrid';
 
 interface SinglePlaylistViewProps {
@@ -30,15 +35,9 @@ export function SinglePlaylistView({ playlistId }: SinglePlaylistViewProps) {
   // Redirect to playlists list when all panels are closed.
   // Uses a store subscription for immediate response (no render cycle delay).
   useEffect(() => {
-    let initialized = false;
-
     const unsubscribe = useSplitGridStore.subscribe((state, prevState) => {
-      // Mark as initialized once root is first set
-      if (state.root && !initialized) {
-        initialized = true;
-      }
       // Redirect when root transitions from non-null to null (user closed last panel)
-      if (initialized && prevState.root && !state.root) {
+      if (prevState.root && !state.root) {
         const providerQuery =
           providerParam === 'spotify' || providerParam === 'tidal'
             ? `?provider=${providerParam}`
@@ -53,7 +52,11 @@ export function SinglePlaylistView({ playlistId }: SinglePlaylistViewProps) {
   useEffect(() => {
     // Only initialize single panel if no layout param in URL
     // Otherwise useSplitUrlSync will hydrate from URL
-    if (!hasLayoutParam) {
+    if (hasLayoutParam) return;
+
+    // Keep a persisted panel that already shows this playlist, including its scroll position.
+    const defaultRoot = createPanelNode(createPanelConfig(playlistId, providerId));
+    if (!isSameLayout(useSplitGridStore.getState().root, defaultRoot)) {
       initializeSinglePanel(playlistId, providerId);
     }
   }, [playlistId, providerId, initializeSinglePanel, hasLayoutParam]);

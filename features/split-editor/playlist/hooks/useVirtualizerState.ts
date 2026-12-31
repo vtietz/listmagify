@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useRef, useEffect, useDeferredValue } from 'react';
+import { useRef, useLayoutEffect, useDeferredValue } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useHydratedCompactMode } from '@features/split-editor/stores/useCompactModeStore';
 import { useDndStateStore } from '@features/dnd';
@@ -47,12 +47,11 @@ export function useVirtualizerState(
   virtualizerRef.current = virtualizer;
   const prevCompactRef = useRef(isCompact);
 
-  // Re-measure when compact mode changes
-  useEffect(() => {
+  // Re-measure before paint when compact mode changes, so rows and scroll offset stay in sync
+  useLayoutEffect(() => {
     if (prevCompactRef.current !== isCompact) {
       prevCompactRef.current = isCompact;
-      const timeoutId = setTimeout(() => virtualizerRef.current.measure(), 0);
-      return () => clearTimeout(timeoutId);
+      virtualizerRef.current.measure();
     }
   }, [isCompact]);
 

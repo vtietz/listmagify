@@ -4,6 +4,7 @@ import {
   fromLayoutSpec,
   encodeLayout,
   decodeLayout,
+  isSameLayout,
 } from '@features/split-editor/hooks/useSplitUrlSync';
 import {
   PanelNode,
@@ -14,6 +15,19 @@ import {
 } from '@features/split-editor/stores/useSplitGridStore';
 
 describe('useSplitUrlSync', () => {
+  describe('isSameLayout', () => {
+    it('ignores panel state that is not part of the URL', () => {
+      const persisted = decodeLayout('h_p.abc.p.def~m!')!;
+      if (persisted.kind === 'group' && persisted.children[0]?.kind === 'panel') {
+        persisted.children[0].panel.scrollOffset = 1200;
+      }
+
+      expect(isSameLayout(persisted, decodeLayout('h_p.abc.p.def~m!'))).toBe(true);
+      expect(isSameLayout(persisted, decodeLayout('h_p.abc.p.xyz~m!'))).toBe(false);
+      expect(isSameLayout(null, persisted)).toBe(false);
+    });
+  });
+
   describe('toLayoutSpec', () => {
     it('converts a single panel with null playlistId', () => {
       const panel = createPanelConfig(null);

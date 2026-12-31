@@ -13,6 +13,24 @@ interface UseAutoScrollPlaybackProps {
   playlistId: string | null | undefined;
 }
 
+/** Scroll the playing track into view when it is at or below the end of the visible range. */
+function followPlayingTrack(
+  virtualizer: Virtualizer<HTMLDivElement, Element>,
+  tracks: Track[],
+  trackId: string,
+): void {
+  const trackIndex = tracks.findIndex((track) => track.id === trackId);
+  const range = virtualizer.range;
+  if (trackIndex === -1 || !range || trackIndex < range.endIndex - 2) return;
+
+  try {
+    const targetIndex = Math.min(trackIndex + 3, tracks.length - 1);
+    virtualizer.scrollToIndex(targetIndex, { align: 'end', behavior: 'smooth' });
+  } catch (error) {
+    console.error('[PlaylistPanel] Failed to auto-scroll during playback:', error);
+  }
+}
+
 export function useAutoScrollPlayback({
   panelId: _panelId,
   isPlayingPanel,
@@ -23,6 +41,7 @@ export function useAutoScrollPlayback({
   playlistId,
 }: UseAutoScrollPlaybackProps): void {
   const prevAutoScrollRef = useRef(autoScrollEnabled);
+  const lastTrackIdRef = useRef(playbackState?.track?.id ?? null);
 
   // Immediately scroll to playing track when toggle is enabled (any panel with the track)
   useEffect(() => {
@@ -49,27 +68,17 @@ export function useAutoScrollPlayback({
 
   // Auto-scroll during playback when track changes (only in source panel, when near bottom)
   useEffect(() => {
-    if (!autoScrollEnabled || !isPlayingPanel) return;
-    if (!playbackState?.track?.id || !virtualizer || !playlistId) return;
+    const trackId = playbackState?.track?.id;
+    // Not recording other playback lets a song count as new once this panel plays it.
+    if (!trackId || !isPlayingPanel) return;
 
-    const trackId = playbackState.track.id;
-    const trackIndex = filteredTracks.findIndex((track) => track.id === trackId);
+    // Edits also re-run this effect; only an actual song change may scroll the list.
+    const previousTrackId = lastTrackIdRef.current;
+    lastTrackIdRef.current = trackId;
+    if (previousTrackId === trackId) return;
 
-    if (trackIndex === -1) return;
+    if (!autoScrollEnabled || !virtualizer || !playlistId) return;
 
-    try {
-      const range = virtualizer.range;
-      if (!range) return;
-
-      const visibleEnd = range.endIndex;
-      const isNearBottom = trackIndex >= visibleEnd - 2;
-
-      if (isNearBottom) {
-        const targetIndex = Math.min(trackIndex + 3, filteredTracks.length - 1);
-        virtualizer.scrollToIndex(targetIndex, { align: 'end', behavior: 'smooth' });
-      }
-    } catch (error) {
-      console.error('[PlaylistPanel] Failed to auto-scroll during playback:', error);
-    }
+    followPlayingTrack(virtualizer, filteredTracks, trackId);
   }, [autoScrollEnabled, isPlayingPanel, playbackState?.track?.id, virtualizer, filteredTracks, playlistId]);
 }

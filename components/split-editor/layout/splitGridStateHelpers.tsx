@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { LogIn, Loader2 } from 'lucide-react';
 import { BrowsePanel } from '../browse/BrowsePanel';
-import type { PanelConfig, SplitNode } from '@features/split-editor/stores/useSplitGridStore';
+import { useSplitGridStore, type PanelConfig, type SplitNode } from '@features/split-editor/stores/useSplitGridStore';
 import { TABLET_PERFORMANCE_WARNING_THRESHOLD } from '@shared/hooks/useDeviceType';
 import { SignInButton } from '@/components/auth/SignInButton';
 import { toast } from '@/lib/ui/toast';
@@ -64,16 +64,22 @@ export function useRedirectToPlaylistsIfNeeded({
   router: ReturnType<typeof useRouter>;
   searchParams: ReturnType<typeof useSearchParams>;
 }) {
+  const pathname = usePathname();
+
   useEffect(() => {
+    // SinglePlaylistView creates its own panel after this effect ran, and redirects itself.
+    if (pathname.startsWith('/playlists/')) return;
+
     const hasLayoutParam = searchParams.has('layout');
-    const hasNoPanels = !root || panelCount === 0;
+    // The first render after a page load does not contain the persisted panels yet.
+    const hasNoPanels = (!root || panelCount === 0) && !useSplitGridStore.getState().root;
     const provider = searchParams.get('provider');
     const providerQuery = provider === 'spotify' || provider === 'tidal' ? `?provider=${provider}` : '';
 
     if (authenticated && !loading && !hasLayoutParam && hasNoPanels) {
       router.replace(`/playlists${providerQuery}`);
     }
-  }, [authenticated, loading, root, panelCount, router, searchParams]);
+  }, [authenticated, loading, root, panelCount, router, searchParams, pathname]);
 }
 
 export function useMiniPlayerVisibilityEffects({

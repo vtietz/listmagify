@@ -1,11 +1,12 @@
 /**
  * Hook for droppable scroll area with combined ref callback.
- * Uses ref-only pattern to avoid state churn during scroll.
+ * The element is also exposed as state, because it mounts and unmounts with the
+ * panel body (e.g. empty panel -> playlist) and effects must follow it.
  */
 
 'use client';
 
-import { useRef, useCallback } from 'react';
+import { useRef, useCallback, useState } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 
 export function useDroppableScroll(
@@ -14,6 +15,7 @@ export function useDroppableScroll(
   canDropBasic: boolean
 ) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
 
   // Panel-level droppable
   const { setNodeRef: setDroppableRef } = useDroppable({
@@ -26,6 +28,7 @@ export function useDroppableScroll(
   const scrollDroppableRef = useCallback(
     (el: HTMLDivElement | null) => {
       (scrollRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+      setScrollElement(el);
       setDroppableRef(el);
     },
     [setDroppableRef]
@@ -33,6 +36,7 @@ export function useDroppableScroll(
 
   return {
     scrollRef,
+    scrollElement,
     scrollDroppableRef,
   };
 }

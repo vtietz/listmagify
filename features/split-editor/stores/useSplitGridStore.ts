@@ -62,12 +62,8 @@ interface SplitGridState {
   closePanel: (panelId: string) => void;
   
   // Panel Actions (operate on panels within the tree)
-  loadPlaylist: (
-    panelId: string,
-    playlistId: string,
-    isEditable: boolean,
-    providerId?: PanelConfig['providerId']
-  ) => void;
+  /** Set the edit permission without touching search, selection or scroll position */
+  setPanelEditable: (panelId: string, isEditable: boolean) => void;
   selectPlaylist: (panelId: string, playlistId: string, providerId?: PanelConfig['providerId']) => void;
   setPanelProvider: (panelId: string, providerId: PanelConfig['providerId']) => void;
   initializeSinglePanel: (playlistId: string, providerId?: PanelConfig['providerId']) => void;
@@ -143,17 +139,11 @@ export const useSplitGridStore = create<SplitGridState>()(
         });
       },
 
-      loadPlaylist: (panelId, playlistId, isEditable, providerId) => {
+      setPanelEditable: (panelId, isEditable) => {
         const { root } = get();
         const newRoot = updatePanelInTree(root, panelId, (panel) => ({
           ...panel,
-          providerId: providerId ?? panel.providerId,
-          playlistId,
-          lastPlaylistByProvider: rememberPlaylistForProvider(panel, providerId ?? panel.providerId, playlistId),
           isEditable,
-          searchQuery: '',
-          scrollOffset: 0,
-          selection: new Set(),
         }));
         set({ 
           root: newRoot,

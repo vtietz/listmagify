@@ -78,6 +78,14 @@ export function encodeLayout(node: SplitNode): string {
   return nodeToString(node);
 }
 
+/**
+ * Whether two trees show the same layout. Panel state that is not part of the URL
+ * (scroll position, sort order, selection) is ignored.
+ */
+export function isSameLayout(a: SplitNode | null, b: SplitNode | null): boolean {
+  return a !== null && b !== null && encodeLayout(a) === encodeLayout(b);
+}
+
 function nodeToString(node: SplitNode): string {
   if (node.kind === 'panel') {
     return panelToString(node);
@@ -441,7 +449,11 @@ export function useSplitUrlSync(): void {
     if (layoutParam) {
       const root = decodeLayout(layoutParam);
       if (root) {
-        initializeFromRoot(root);
+        // On a page reload the persisted tree already shows this layout. Keep it,
+        // because it also has the scroll positions, which are not part of the URL.
+        if (!isSameLayout(useSplitGridStore.getState().root, root)) {
+          initializeFromRoot(root);
+        }
         lastEncodedLayout.current = encodeLayout(root);
       }
       // If decode fails, we just use persisted state (no-op)
@@ -469,7 +481,7 @@ export function useSplitUrlSync(): void {
         
         // If no root (all panels closed), redirect to playlists page
         // Only redirect from /split-editor; on /playlists/[id],
-        // useRedirectToPlaylistsIfNeeded handles it (with provider query preserved)
+        // SinglePlaylistView handles it (with provider query preserved)
         if (!state.root) {
           if (pathnameRef.current === '/split-editor') {
             router.replace('/playlists', { scroll: false });

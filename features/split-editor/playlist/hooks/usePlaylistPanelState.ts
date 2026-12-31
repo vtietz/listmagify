@@ -37,6 +37,22 @@ import type { Track } from '@/lib/music-provider/types';
 
 const EMPTY_PENDING_TRACKS: PendingTrack[] = [];
 
+/** Describe the rendered list for scroll restoration. */
+function getScrollContentState(
+  { isLoading, error, hasLoadedAll }: Pick<ReturnType<typeof usePlaylistDataSource>, 'isLoading' | 'error' | 'hasLoadedAll'>,
+  trackCount: number,
+  virtualizer: ReturnType<typeof useVirtualizerState>['virtualizer'],
+  rowHeight: number,
+) {
+  const contentSize = virtualizer.getTotalSize();
+  return {
+    hasRows: !isLoading && !error && trackCount > 0,
+    contentSize,
+    // The virtualizer can lag behind the loaded tracks (deferred count) and the row height.
+    isComplete: hasLoadedAll && contentSize === trackCount * rowHeight,
+  };
+}
+
 interface UsePlaylistPanelStateProps {
   panelId: string;
   isDragSource?: boolean | undefined;
@@ -65,7 +81,7 @@ export function usePlaylistPanelState({ panelId, isDragSource }: UsePlaylistPane
     toggleSelection,
     setScroll,
     setSort,
-    loadPlaylist,
+    setPanelEditable,
     setSortKey,
     setSortDirection,
     setPanelDnDMode,
@@ -90,7 +106,6 @@ export function usePlaylistPanelState({ panelId, isDragSource }: UsePlaylistPane
     isReloading,
     hasLoadedAll,
     error,
-    dataUpdatedAt,
     isLikedPlaylist,
     isLiked,
     toggleLiked,
@@ -182,7 +197,7 @@ export function usePlaylistPanelState({ panelId, isDragSource }: UsePlaylistPane
   );
 
   // --- Droppable scroll area ---
-  const { scrollRef, scrollDroppableRef } = useDroppableScroll(
+  const { scrollRef, scrollElement, scrollDroppableRef } = useDroppableScroll(
     panelId,
     playlistId,
     canDropBasic
@@ -193,12 +208,12 @@ export function usePlaylistPanelState({ panelId, isDragSource }: UsePlaylistPane
     setPanelDnDMode(panelId, dndMode === 'move' ? 'copy' : 'move');
   }, [panelId, dndMode, setPanelDnDMode]);
 
-  // Load playlist when permissions change
+  // Store the edit permission once it is known
   useEffect(() => {
     if (playlistId && permissionsData) {
-      loadPlaylist(panelId, playlistId, permissionsData.isEditable);
+      setPanelEditable(panelId, permissionsData.isEditable);
     }
-  }, [playlistId, panelId, permissionsData, loadPlaylist]);
+  }, [playlistId, panelId, permissionsData, setPanelEditable]);
 
   // --- Insertion markers ---
   const { activeMarkerIndices, clearInsertionMarkers } = useInsertionMarkers(playlistId);
@@ -337,12 +352,16 @@ export function usePlaylistPanelState({ panelId, isDragSource }: UsePlaylistPane
   useAutoReload(playlistId, providerId, isLikedPlaylist);
 
   // --- Unified scroll sync (save and restore) ---
+  const playlistKey = `${providerId}:${playlistId}`;
   usePanelScrollSync({
     panelId,
-    scrollRef,
-    virtualizerRef,
+    playlistKey,
+    viewKey: `${playlistKey}|${sortKey}|${sortDirection}|${searchQuery}`,
+    tracks: filteredTracks,
+    rowHeight,
+    scrollElement,
     targetScrollOffset: scrollOffset,
-    dataUpdatedAt,
+    ...getScrollContentState(dataSource, filteredTracks.length, virtualizer, rowHeight),
     setScroll,
   });
 
@@ -351,28 +370,20 @@ export function usePlaylistPanelState({ panelId, isDragSource }: UsePlaylistPane
   // so both the clone (on split) and the original (after remount) can restore correctly.
   const handleSplitHorizontalWithScroll = useCallback(() => {
     flushAllPanelScrollPositions();
-    const scrollTop = scrollRef.current?.scrollTop ?? 0;
-    setScroll(panelId, scrollTop);
     handleSplitHorizontal();
-  }, [scrollRef, setScroll, panelId, handleSplitHorizontal]);
+  }, [handleSplitHorizontal]);
 
   const handleSplitVerticalWithScroll = useCallback(() => {
     flushAllPanelScrollPositions();
-    const scrollTop = scrollRef.current?.scrollTop ?? 0;
-    setScroll(panelId, scrollTop);
     handleSplitVertical();
-  }, [scrollRef, setScroll, panelId, handleSplitVertical]);
+  }, [handleSplitVertical]);
 
   const handleCloseWithScroll = useCallback(() => {
     // Closing one panel can remount surviving siblings (group collapses).
     // Flush all mounted panel scroll positions so the survivor restores correctly.
     flushAllPanelScrollPositions();
-    // Save this panel's scroll position before the structural change.
-    // Sibling panels will flush via their unmount effect if they remount.
-    const scrollTop = scrollRef.current?.scrollTop ?? 0;
-    setScroll(panelId, scrollTop);
     handleClose();
-  }, [scrollRef, setScroll, panelId, handleClose]);
+  }, [handleClose]);
 
   // --- Return the same shape as before for API compatibility ---
   return {
