@@ -5,6 +5,8 @@
  * - Replace (fast): removes all tracks and re-adds them. Resets "added at" dates.
  * - Preserve dates: uses individual move operations to reorder. Slower but keeps
  *   the original "added at" timestamps intact.
+ *
+ * Cancel closes the dialog without saving.
  */
 
 'use client';
@@ -12,6 +14,7 @@
 import {
   AlertDialog,
   AlertDialogAction,
+  AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
@@ -61,7 +64,8 @@ export function SaveOrderDialog({
               <div className="rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
                 {moveCount} tracks need to be repositioned. Preserving dates
                 uses individual move operations and takes longer (
-                {estimatedTime}).
+                {estimatedTime}). Replacing is faster but resets the &ldquo;added
+                at&rdquo; dates.
               </div>
               {unreplaceableCount > 0 && (
                 <p>
@@ -73,6 +77,9 @@ export function SaveOrderDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
+          <AlertDialogCancel className={cn(buttonVariants({ variant: 'ghost' }), 'border-0')}>
+            Cancel
+          </AlertDialogCancel>
           <AlertDialogAction
             className={cn(buttonVariants({ variant: 'outline' }))}
             disabled={unreplaceableCount > 0}
