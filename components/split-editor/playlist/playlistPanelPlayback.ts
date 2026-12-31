@@ -1,4 +1,5 @@
 import { usePlayerStore } from '@features/player/hooks/usePlayerStore';
+import { isLikedSongsPlaylist } from '@/lib/sync/likedSongs';
 import type { Track } from '@/lib/music-provider/types';
 
 type PlaybackState = ReturnType<typeof usePlayerStore.getState>['playbackState'];
@@ -20,60 +21,46 @@ export function getActivePlayPosition({
   return filteredTracks[activeTrackIndex]?.position ?? activeTrackIndex;
 }
 
-function hasPlayingTrackInPanel(filteredTracks: Track[], isTrackPlaying: (trackId: string | null) => boolean): boolean {
-  return filteredTracks.some((track) => isTrackPlaying(track.id));
-}
-
-function matchesCurrentTrackId(playbackState: PlaybackState, filteredTracks: Track[]): boolean {
-  const currentlyPlayingTrackId = playbackState?.track?.id;
-  return Boolean(currentlyPlayingTrackId && filteredTracks.some((track) => track.id === currentlyPlayingTrackId));
-}
-
-function getCurrentContextTrackUri(playbackContext: PlaybackContext): string | undefined {
-  if (!playbackContext) {
-    return undefined;
+function matchesProviderContext(contextUri: string, playlistId: string): boolean {
+  if (isLikedSongsPlaylist(playlistId)) {
+    return contextUri.endsWith(':collection');
   }
-
-  return playbackContext.trackUris[playbackContext.currentIndex];
+  return contextUri.endsWith(`:playlist:${playlistId}`);
 }
 
-function matchesCurrentContextTrack(playbackContext: PlaybackContext, filteredTracks: Track[]): boolean {
-  const currentContextTrackUri = getCurrentContextTrackUri(playbackContext);
-  return Boolean(currentContextTrackUri && filteredTracks.some((track) => track.uri === currentContextTrackUri));
-}
-
-function matchesPlaybackStateContextPlaylist(
-  playbackState: PlaybackState,
-  playlistId: string | null | undefined,
-): boolean {
-  if (!playlistId) {
-    return false;
-  }
-
-  return playbackState?.context?.uri === `spotify:playlist:${playlistId}`;
-}
-
+/**
+ * Whether playback comes from the playlist shown in a panel. Merely containing
+ * the current track is not enough: the same track can be in several playlists.
+ *
+ * The context reported by the provider wins, because it also covers playback
+ * started outside the app. The local context is only used when the provider
+ * reports none, i.e. for tracks played without a playlist URI (Liked Songs).
+ */
 export function resolvePlayingPanelState({
-  panelId,
   playlistId,
   playbackContext,
   playbackState,
-  filteredTracks,
-  isTrackPlaying,
 }: {
-  panelId: string;
   playlistId: string | null | undefined;
   playbackContext: PlaybackContext;
   playbackState: PlaybackState;
-  filteredTracks: Track[];
-  isTrackPlaying: (trackId: string | null) => boolean;
 }): boolean {
+  const currentTrackUri = playbackState?.track?.uri;
+  if (!playlistId || !currentTrackUri) {
+    return false;
+  }
+
+  const providerContextUri = playbackState.context?.uri;
+  if (providerContextUri) {
+    return matchesProviderContext(providerContextUri, playlistId);
+  }
+
+  // A local context with a URI would have been reported by the provider, so it
+  // is stale here; so is one whose current queue entry is not playing.
   return Boolean(
-    playbackContext?.sourceId === panelId
-    || (playlistId && playbackContext?.playlistId === playlistId)
-    || matchesPlaybackStateContextPlaylist(playbackState, playlistId)
-    || (playbackState?.isPlaying && hasPlayingTrackInPanel(filteredTracks, isTrackPlaying))
-    || matchesCurrentTrackId(playbackState, filteredTracks)
-    || matchesCurrentContextTrack(playbackContext, filteredTracks)
+    playbackContext
+    && !playbackContext.contextUri
+    && playbackContext.playlistId === playlistId
+    && playbackContext.trackUris[playbackContext.currentIndex] === currentTrackUri
   );
 }

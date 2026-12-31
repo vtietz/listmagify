@@ -20,7 +20,6 @@ import {
 export type { PanelToolbarProps } from '@features/split-editor/playlist/ui/panelToolbarHelpers';
 
 function PanelToolbarInner({
-  panelId,
   providerId,
   playlistId,
   playlistName,
@@ -89,10 +88,8 @@ function PanelToolbarInner({
   const canCloseLastPanel = isPlaylistDetailRoute;
   const disableClose = !isPhone && isLastPanel && !canCloseLastPanel;
   const canPlayInProvider = providerId === 'spotify';
-  const playbackSourceId = usePlayerStore((s) => s.playbackContext?.sourceId);
   const isPlaybackActive = usePlayerStore((s) => Boolean(s.playbackState?.isPlaying));
-  const isPlaybackLeadPanel = playbackSourceId === panelId;
-  const showAutoScrollToggle = canPlayInProvider && isPlayingPanel && isPlaybackActive && isPlaybackLeadPanel;
+  const showAutoScrollToggle = canPlayInProvider && isPlayingPanel && isPlaybackActive;
 
   const navItems = useToolbarNavItems({
     playlistId,

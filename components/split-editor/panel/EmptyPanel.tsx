@@ -11,8 +11,6 @@ import { PanelToolbar } from '../playlist/PanelToolbar';
 import type { MusicProviderId } from '@/lib/music-provider/types';
 
 interface EmptyPanelProps {
-  /** Unique identifier for this panel */
-  panelId: string;
   /** Total number of panels (to disable close button when last panel) */
   panelCount: number;
   /** Current provider for this panel */
@@ -36,7 +34,6 @@ interface EmptyPanelProps {
 }
 
 export function EmptyPanel({
-  panelId,
   panelCount,
   providerId,
   onLoadPlaylist,
@@ -54,7 +51,6 @@ export function EmptyPanel({
         <OverlaySignInCTA providerId={guardProvider} reason={guardReason} />
       )}
       <PanelToolbar
-        panelId={panelId}
         providerId={providerId}
         playlistId={null}
         isEditable={false}

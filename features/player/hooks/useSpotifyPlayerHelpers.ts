@@ -170,30 +170,6 @@ export function logTrackEnded(
   });
 }
 
-export function maybeSyncContextIndex(
-  state: PlaybackState,
-  playbackContext: PlaybackContext,
-  setPlaybackContext: (context: PlaybackContext | null) => void,
-  lastTrackUriRef: MutableRefObject<string | null>
-) {
-  const currentUri = state.track?.uri;
-  if (!currentUri) {
-    return;
-  }
-
-  if (lastTrackUriRef.current && lastTrackUriRef.current !== currentUri) {
-    const newIndex = playbackContext.trackUris.indexOf(currentUri);
-    if (newIndex >= 0 && newIndex !== playbackContext.currentIndex) {
-      setPlaybackContext({
-        ...playbackContext,
-        currentIndex: newIndex,
-      });
-    }
-  }
-
-  lastTrackUriRef.current = currentUri;
-}
-
 export function detectTrackEnded(
   state: PlaybackState,
   lastProgressRef: MutableRefObject<number>,

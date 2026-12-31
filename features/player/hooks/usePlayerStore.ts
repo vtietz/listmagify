@@ -17,6 +17,31 @@ export interface PlaybackContext {
   playlistId?: string;
   /** Source identifier: 'search', 'lastfm', or panel ID (for tracking where playback started) */
   sourceId?: string;
+  /** Set once the provider has reported playback matching this context */
+  isConfirmed?: boolean;
+}
+
+/**
+ * Drops the local context once the provider reports playback from elsewhere.
+ * Right after a play request the provider may still report the previous source,
+ * so a context is only dropped after it has been confirmed.
+ */
+export function reconcilePlaybackContext(
+  context: PlaybackContext | null,
+  state: PlaybackState | null,
+): PlaybackContext | null {
+  if (!context || !state?.track) {
+    return context;
+  }
+
+  const reportedUri = state.context?.uri || undefined;
+  if (context.isConfirmed) {
+    return reportedUri && reportedUri !== context.contextUri ? null : context;
+  }
+
+  const isMatch = reportedUri === context.contextUri
+    && state.track.uri === context.trackUris[context.currentIndex];
+  return isMatch ? { ...context, isConfirmed: true } : context;
 }
 
 interface PlayerStore {
@@ -75,7 +100,10 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   isMiniPlayerHidden: false, // Mini player visible by default when playing
 
   // Actions
-  setPlaybackState: (playbackState) => set({ playbackState }),
+  setPlaybackState: (playbackState) => set((state) => ({
+    playbackState,
+    playbackContext: reconcilePlaybackContext(state.playbackContext, playbackState),
+  })),
   setDevices: (devices) => set((state) => {
     // Preserve the web player device when updating devices from API
     // The API doesn't return the web player until it's actively playing

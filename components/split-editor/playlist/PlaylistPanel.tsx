@@ -110,7 +110,7 @@ function buildTrackListOptionalProps({
 function PlaylistTrackListState({
   panelId,
   state,
-  playbackContext,
+  isPlayingPanel,
   isDragSource,
   hasActiveMarkers,
   handleAddTrackToAllMarkers,
@@ -119,7 +119,7 @@ function PlaylistTrackListState({
 }: {
   panelId: string;
   state: PlaylistPanelViewState;
-  playbackContext: ReturnType<typeof usePlayerStore.getState>['playbackContext'];
+  isPlayingPanel: boolean;
   isDragSource: boolean;
   hasActiveMarkers: boolean;
   handleAddTrackToAllMarkers: (track: Track) => void;
@@ -196,7 +196,7 @@ function PlaylistTrackListState({
         handleToggleLiked={state.handleToggleLiked}
         playTrack={state.playTrack}
         pausePlayback={state.pausePlayback}
-        playbackContext={playbackContext}
+        isPlayingFromThisPanel={isPlayingPanel}
         showReleaseYearColumn={trackColumnVisibility.showReleaseYearColumn}
         showPopularityColumn={trackColumnVisibility.showPopularityColumn}
         {...optionalProps}
@@ -210,7 +210,7 @@ function PlaylistPanelTrackArea({
   state,
   scrollDroppableRef,
   panelBlocked,
-  playbackContext,
+  isPlayingPanel,
   isDragSource,
   hasActiveMarkers,
   handleAddTrackToAllMarkers,
@@ -220,7 +220,7 @@ function PlaylistPanelTrackArea({
   state: PlaylistPanelViewState;
   scrollDroppableRef: PlaylistPanelState['scrollDroppableRef'];
   panelBlocked: boolean;
-  playbackContext: ReturnType<typeof usePlayerStore.getState>['playbackContext'];
+  isPlayingPanel: boolean;
   isDragSource: boolean;
   hasActiveMarkers: boolean;
   handleAddTrackToAllMarkers: (track: Track) => void;
@@ -250,7 +250,7 @@ function PlaylistPanelTrackArea({
       <PlaylistTrackListState
         panelId={panelId}
         state={state}
-        playbackContext={playbackContext}
+        isPlayingPanel={isPlayingPanel}
         isDragSource={isDragSource}
         hasActiveMarkers={hasActiveMarkers}
         handleAddTrackToAllMarkers={handleAddTrackToAllMarkers}
@@ -274,7 +274,6 @@ function PlaylistPanelBody({
   isActiveDropTarget,
   isDragSource,
   scrollDroppableRef,
-  playbackContext,
   handleOpenSelectionMenu,
   handleAddTrackToAllMarkers,
   hasActiveMarkers,
@@ -289,7 +288,6 @@ function PlaylistPanelBody({
   isActiveDropTarget: boolean;
   isDragSource: boolean;
   scrollDroppableRef: PlaylistPanelState['scrollDroppableRef'];
-  playbackContext: ReturnType<typeof usePlayerStore.getState>['playbackContext'];
   handleOpenSelectionMenu: (position: { x: number; y: number }) => void;
   handleAddTrackToAllMarkers: (track: Track) => void;
   hasActiveMarkers: boolean;
@@ -316,7 +314,6 @@ function PlaylistPanelBody({
       )}
       <div className="flex min-h-0 flex-1 flex-col">
         <PanelToolbar
-          panelId={panelId}
           providerId={state.providerId}
           playlistId={state.playlistId ?? null}
           playlistName={state.playlistName}
@@ -374,7 +371,7 @@ function PlaylistPanelBody({
           state={state}
           scrollDroppableRef={scrollDroppableRef}
           panelBlocked={panelBlocked}
-          playbackContext={playbackContext}
+          isPlayingPanel={isPlayingPanel}
           isDragSource={isDragSource}
           hasActiveMarkers={hasActiveMarkers}
           handleAddTrackToAllMarkers={handleAddTrackToAllMarkers}
@@ -432,12 +429,9 @@ export function PlaylistPanel({
   const playbackContext = usePlayerStore((s) => s.playbackContext);
   const playbackState = usePlayerStore((s) => s.playbackState);
   const isPlayingPanel = resolvePlayingPanelState({
-    panelId,
     playlistId: state.playlistId,
     playbackContext,
     playbackState,
-    filteredTracks: state.filteredTracks,
-    isTrackPlaying: state.isTrackPlaying,
   });
   const activePlayPosition = getActivePlayPosition({
     isPlayingPanel,
@@ -499,7 +493,6 @@ export function PlaylistPanel({
   if (!state.playlistId) {
     return (
       <EmptyPanel
-        panelId={panelId}
         panelCount={state.panelCount}
         providerId={state.providerId}
         onLoadPlaylist={state.handleLoadPlaylist}
@@ -522,7 +515,6 @@ export function PlaylistPanel({
       isActiveDropTarget={isActiveDropTarget}
       isDragSource={isDragSource}
       scrollDroppableRef={scrollDroppableRef}
-      playbackContext={playbackContext}
       handleOpenSelectionMenu={handleOpenSelectionMenu}
       handleAddTrackToAllMarkers={handleAddTrackToAllMarkers}
       hasActiveMarkers={hasActiveMarkers}

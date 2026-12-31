@@ -30,7 +30,6 @@ import {
   maybeBuildPlaybackContext,
   getAutoAdvanceState,
   logAutoAdvanceCheck,
-  maybeSyncContextIndex,
   detectTrackEnded,
   logTrackEnded,
 } from './useSpotifyPlayerHelpers';
@@ -48,7 +47,6 @@ type UseSpotifyPlayerAutoAdvanceOptions = {
   setPlaybackContext: (context: PlaybackContext | null) => void;
   queryClient: ReturnType<typeof useQueryClient>;
   autoPlayInProgressRef: React.MutableRefObject<boolean>;
-  lastTrackUriRef: React.MutableRefObject<string | null>;
   lastProgressRef: React.MutableRefObject<number>;
   lastTrackEndDetectedRef: React.MutableRefObject<string | null>;
 };
@@ -62,7 +60,6 @@ function useAutoAdvancePlayback({
   setPlaybackContext,
   queryClient,
   autoPlayInProgressRef,
-  lastTrackUriRef,
   lastProgressRef,
   lastTrackEndDetectedRef,
 }: UseSpotifyPlayerAutoAdvanceOptions) {
@@ -83,7 +80,6 @@ function useAutoAdvancePlayback({
     const { state, context } = autoAdvanceState;
     logAutoAdvanceCheck(state, context);
 
-    maybeSyncContextIndex(state, context, setPlaybackContext, lastTrackUriRef);
     const { hasEnded, currentUri, threshold } = detectTrackEnded(
       state,
       lastProgressRef,
@@ -142,7 +138,6 @@ function useAutoAdvancePlayback({
     queryClient,
     providerId,
     autoPlayInProgressRef,
-    lastTrackUriRef,
     lastProgressRef,
     lastTrackEndDetectedRef,
   ]);
@@ -567,8 +562,6 @@ export function useSpotifyPlayer(options?: UseSpotifyPlayerOptions) {
 
   useSyncPlaybackState(playbackQuery.data, setPlaybackState);
 
-  // Track the last played track URI to detect track changes
-  const lastTrackUriRef = useRef<string | null>(null);
   const autoPlayInProgressRef = useRef(false);
   const lastProgressRef = useRef<number>(0);
   const lastTrackEndDetectedRef = useRef<string | null>(null);
@@ -582,7 +575,6 @@ export function useSpotifyPlayer(options?: UseSpotifyPlayerOptions) {
     setPlaybackContext,
     queryClient,
     autoPlayInProgressRef,
-    lastTrackUriRef,
     lastProgressRef,
     lastTrackEndDetectedRef,
   });

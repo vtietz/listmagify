@@ -21,7 +21,6 @@ const ULTRA_COMPACT_BREAKPOINT = 280;
 const MIN_SPLIT_WIDTH = ULTRA_COMPACT_BREAKPOINT;
 
 export interface PanelToolbarProps {
-  panelId: string;
   providerId: MusicProviderId;
   playlistId: string | null;
   playlistName?: string;

@@ -94,8 +94,8 @@ interface VirtualizedTrackListContainerProps {
   playTrack: (trackUri: string) => void;
   /** Handler to pause playback */
   pausePlayback: () => void;
-  /** Playback context to determine if track is playing from this panel */
-  playbackContext?: { sourceId?: string; playlistId?: string } | null;
+  /** Whether playback comes from the playlist shown in this panel */
+  isPlayingFromThisPanel: boolean;
   /** Optional handler to delete duplicates of a specific track */
   onDeleteTrackDuplicates?: (track: Track, position: number) => void | Promise<void>;
   /** Optional track actions for context menu (e.g., canRemove) */
@@ -152,7 +152,7 @@ export function VirtualizedTrackListContainer({
   handleToggleLiked,
   playTrack,
   pausePlayback,
-  playbackContext,
+  isPlayingFromThisPanel,
   onDeleteTrackDuplicates,
   contextTrackActions,
   onRemoveTrack,
@@ -227,7 +227,6 @@ export function VirtualizedTrackListContainer({
 
   // Stable values computed once, not per row
   const allowMarkerToggle = !searchQuery && !isSorted;
-  const isPlayingFromThisPanel = playbackContext?.sourceId === panelId;
   const profileGetter = hasMultipleContributors ? getProfile : undefined;
 
   const panelMarkerActions: MarkerActions = useMemo(

@@ -102,7 +102,7 @@ function buildPlayPauseClassName(
     isLocalFile && 'opacity-30 cursor-not-allowed',
     !isLocalFile && 'hover:scale-110 hover:bg-green-500 hover:text-white',
     state === 'remote-playing'
-      ? 'border-2 border-green-500 text-green-500'
+      ? 'border-2 border-muted-foreground text-muted-foreground'
       : state === 'playing'
         ? 'bg-green-500 text-white'
         : 'text-muted-foreground',
@@ -115,7 +115,7 @@ function buildPlayPauseTitle(isLocalFile: boolean, state: PlayPauseVisualState):
   }
 
   if (state === 'remote-playing') {
-    return 'Playing from another playlist or device';
+    return 'Playing from another source';
   }
 
   if (state === 'playing') {
