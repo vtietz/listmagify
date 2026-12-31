@@ -13,7 +13,6 @@ import {
   Save,
   Play,
   Eraser,
-  ArrowDownToLine,
   Download,
   Upload,
 } from 'lucide-react';
@@ -40,9 +39,6 @@ export interface PanelToolbarNavItemsParams {
   isSavingOrder: boolean;
   insertionMarkerCount: number;
   onClearInsertionMarkers: (() => void) | undefined;
-  showAutoScrollToggle: boolean;
-  autoScrollEnabled: boolean;
-  toggleAutoScroll: () => void;
   onLockToggle: () => void;
   /** Absent while the playlist is still loading */
   onExportCsv?: (() => void) | undefined;
@@ -309,21 +305,6 @@ function addCsvNavItems(items: NavItem[], params: PanelToolbarNavItemsParams): v
 }
 
 function addPanelNavItems(items: NavItem[], params: PanelToolbarNavItemsParams): void {
-  if (params.playlistId && params.showAutoScrollToggle) {
-    items.push({
-      id: 'auto-scroll',
-      icon: <ArrowDownToLine className="h-4 w-4" />,
-      label: params.autoScrollEnabled ? 'Auto-scroll: On' : 'Auto-scroll: Off',
-      onClick: params.toggleAutoScroll,
-      showCheckmark: true,
-      isActive: params.autoScrollEnabled,
-      title: params.autoScrollEnabled
-        ? 'Auto-scroll during playback is enabled - click to disable'
-        : 'Enable auto-scroll to follow playing track',
-      group: 'panel',
-    });
-  }
-
   if (params.playlistId) {
     items.push({
       id: 'lock',
