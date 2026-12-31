@@ -4,16 +4,6 @@ export function filterVisibleItems(items: NavItem[]): NavItem[] {
   return items.filter((item) => !item.hidden && item.visible !== false);
 }
 
-export function splitInlineAndMenuOnly(items: NavItem[]): {
-  inlineItems: NavItem[];
-  menuOnlyItems: NavItem[];
-} {
-  return {
-    inlineItems: items.filter((item) => !item.menuOnly),
-    menuOnlyItems: items.filter((item) => item.menuOnly),
-  };
-}
-
 export function groupBy<T>(items: T[], getGroupKey: (item: T) => string): Record<string, T[]> {
   return items.reduce<Record<string, T[]>>((accumulator, item) => {
     const key = getGroupKey(item);

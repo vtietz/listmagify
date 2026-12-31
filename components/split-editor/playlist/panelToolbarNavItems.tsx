@@ -290,7 +290,7 @@ function addCsvNavItems(items: NavItem[], params: PanelToolbarNavItemsParams): v
     onClick: () => params.onExportCsv?.(),
     disabled: !params.onExportCsv,
     title: 'Download the playlist as a CSV file',
-    group: 'panel',
+    group: 'csv',
     menuOnly: true,
   });
 
@@ -302,7 +302,7 @@ function addCsvNavItems(items: NavItem[], params: PanelToolbarNavItemsParams): v
       onClick: () => params.onImportCsv?.(),
       disabled: !params.onImportCsv,
       title: 'Import tracks from a CSV file',
-      group: 'panel',
+      group: 'csv',
       menuOnly: true,
     });
   }
@@ -336,8 +336,8 @@ function addPanelNavItems(items: NavItem[], params: PanelToolbarNavItemsParams):
     });
   }
 
-  addCsvNavItems(items, params);
   addSplitNavItems(items, params);
+  addCsvNavItems(items, params);
   addClosePanelNavItem(items, params);
 }
 

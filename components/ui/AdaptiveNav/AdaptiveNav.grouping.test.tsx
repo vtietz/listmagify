@@ -3,9 +3,10 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AdaptiveNav, type NavItem } from '@/components/ui/adaptive-nav';
 
+const measurement = vi.hoisted(() => ({ visibleCount: Infinity }));
 vi.mock('@/components/ui/AdaptiveNav/useOverflowMeasurement', () => ({
   useOverflowMeasurement: () => ({
-    visibleCount: Infinity,
+    visibleCount: measurement.visibleCount,
     effectiveMode: 'with-labels' as const,
     remeasure: () => undefined,
   }),
@@ -63,6 +64,34 @@ describe('AdaptiveNav grouping', () => {
 
     const menuSeparators = menu.querySelectorAll('[role="separator"]');
     expect(menuSeparators.length).toBeGreaterThanOrEqual(1);
+  }, 15000);
+
+  it('keeps the given order in the menu with one separator between groups', async () => {
+    const user = userEvent.setup();
+    measurement.visibleCount = 1;
+    try {
+      render(
+        <AdaptiveNav
+          items={[
+            buildItem('inline', 'a'),
+            buildItem('overflowing', 'b'),
+            buildItem('menu-only', 'c', { menuOnly: true }),
+            buildItem('last', 'd'),
+          ]}
+        />
+      );
+      await user.click(screen.getByTitle('More options'));
+
+      const menu = await screen.findByRole('menu');
+      expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+        expect.stringContaining('overflowing'),
+        expect.stringContaining('menu-only'),
+        expect.stringContaining('last'),
+      ]);
+      expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+    } finally {
+      measurement.visibleCount = Infinity;
+    }
   }, 15000);
 
   it('shows all visible items in burger mode', async () => {

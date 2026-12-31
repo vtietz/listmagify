@@ -26,7 +26,6 @@ import { useOverflowMeasurement } from './AdaptiveNav/useOverflowMeasurement';
 import {
   filterVisibleItems,
   shouldShowSeparator,
-  splitInlineAndMenuOnly,
 } from './AdaptiveNav/utils';
 
 // ============================================================================
@@ -49,10 +48,7 @@ export function AdaptiveNav({
 }: AdaptiveNavProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const visibleItems = useMemo(() => filterVisibleItems(items), [items]);
-  const { inlineItems, menuOnlyItems } = useMemo(
-    () => splitInlineAndMenuOnly(visibleItems),
-    [visibleItems]
-  );
+  const inlineItems = useMemo(() => visibleItems.filter((item) => !item.menuOnly), [visibleItems]);
 
   const { visibleCount, effectiveMode } = useOverflowMeasurement({
     containerRef,
@@ -74,10 +70,10 @@ export function AdaptiveNav({
     );
   }
 
-  // Items that overflow (excluding neverOverflow items)
-  const overflowItems = inlineItems.slice(visibleCount).filter(item => !item.neverOverflow);
-  // Show overflow menu if there are overflow items, menu-only items, or dropdown header
-  const hasOverflow = overflowItems.length > 0 || menuOnlyItems.length > 0 || !!dropdownHeader;
+  // Items that overflow (excluding neverOverflow items) and menu-only items, in their given order
+  const overflowItems = new Set(inlineItems.slice(visibleCount).filter(item => !item.neverOverflow));
+  const menuItems = visibleItems.filter((item) => item.menuOnly || overflowItems.has(item));
+  const hasOverflow = menuItems.length > 0 || !!dropdownHeader;
 
   return (
     <div
@@ -112,8 +108,7 @@ export function AdaptiveNav({
       {/* Overflow menu */}
       {hasOverflow && (
         <OverflowMenu
-          overflowItems={overflowItems}
-          menuOnlyItems={menuOnlyItems}
+          items={menuItems}
           dropdownHeader={dropdownHeader}
           renderMenuItem={renderMenuItem}
         />
