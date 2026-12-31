@@ -47,6 +47,15 @@ interface LandingPageContentProps {
   isAccessRequestEnabled: boolean;
 }
 
+/** Whether own API keys are allowed per provider; null until the server says so explicitly. */
+type ByokEnabledMap = Record<MusicProviderId, boolean | null>;
+
+const UNKNOWN_BYOK: ByokEnabledMap = { spotify: null, tidal: null };
+
+function toKnownFlag(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null;
+}
+
 type ProviderStatusMap = Record<MusicProviderId, 'connected' | 'disconnected'>;
 
 function getConnectedProviderIds(
@@ -145,7 +154,7 @@ function ProviderAuthButton({
   status: 'connected' | 'disconnected';
   returnTo: string;
   isAccessRequestEnabled: boolean;
-  byokEnabledMap: Record<MusicProviderId, boolean>;
+  byokEnabledMap: ByokEnabledMap;
   onLogout: (provider: MusicProviderId) => void;
 }) {
   const { hasCredentials } = useByokCredentials(provider);
@@ -221,7 +230,7 @@ function LandingAuthActions({
   returnTo: string;
   onOpenApp: () => void;
   isAccessRequestEnabled: boolean;
-  byokEnabledMap: Record<MusicProviderId, boolean>;
+  byokEnabledMap: ByokEnabledMap;
   onProviderLogout: (provider: MusicProviderId) => void;
 }) {
   return (
@@ -260,7 +269,7 @@ export function LandingPageContent({
 }: LandingPageContentProps) {
   const router = useRouter();
   const panels = useSplitGridStore((state) => state.panels);
-  const [byokEnabledMap, setByokEnabledMap] = useState<Record<MusicProviderId, boolean>>({ spotify: false, tidal: false });
+  const [byokEnabledMap, setByokEnabledMap] = useState<ByokEnabledMap>(UNKNOWN_BYOK);
   const [availableProviders, setAvailableProviders] = useState<MusicProviderId[]>(['spotify']);
   const { update } = useSession();
   const authSummary = useAuthSummary();
@@ -297,17 +306,17 @@ export function LandingPageContent({
   useEffect(() => {
     fetch('/api/config')
       .then((res) => res.json())
-      .then((json: { byokEnabled?: boolean; tidalByokEnabled?: boolean; availableProviders?: MusicProviderId[] }) => {
+      .then((json: { byokEnabled?: unknown; tidalByokEnabled?: unknown; availableProviders?: MusicProviderId[] }) => {
         setByokEnabledMap({
-          spotify: json.byokEnabled ?? false,
-          tidal: json.tidalByokEnabled ?? false,
+          spotify: toKnownFlag(json.byokEnabled),
+          tidal: toKnownFlag(json.tidalByokEnabled),
         });
         const providers = json.availableProviders;
         if (Array.isArray(providers) && providers.length > 0) {
           setAvailableProviders(providers);
         }
       })
-      .catch(() => setByokEnabledMap({ spotify: false, tidal: false }));
+      .catch(() => setByokEnabledMap(UNKNOWN_BYOK));
   }, []);
 
   // Log OAuth error (failed login attempt) when detected
@@ -377,7 +386,7 @@ export function LandingPageContent({
             <div className="mt-6 max-w-xl mx-auto">
               <PersonalAccessNotice
                 showRequestAccessHint={isAccessRequestEnabled}
-                showByokHint={byokEnabledMap.spotify}
+                byokEnabled={byokEnabledMap.spotify}
               />
             </div>
           )}
