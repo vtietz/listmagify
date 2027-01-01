@@ -4,6 +4,7 @@ import { Cog } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { SyncSchedulerCard } from '@/components/stats/cards/SyncSchedulerCard';
 import { ImportJobsCard } from '@/components/stats/cards/ImportJobsCard';
+import { ProviderRequestsCard } from '@/components/stats/cards/ProviderRequestsCard';
 import { TokenStatusCard } from '@/components/stats/cards/TokenStatusCard';
 
 export function BackgroundTasksSection() {
@@ -33,6 +34,10 @@ export function BackgroundTasksSection() {
       />
       <ImportJobsCard
         data={taskData?.importJobs}
+        isLoading={isLoading}
+      />
+      <ProviderRequestsCard
+        data={taskData?.providerRequests}
         isLoading={isLoading}
       />
       <TokenStatusCard

@@ -1,7 +1,17 @@
 // Vitest setup: extend expect with jest-dom matchers for @testing-library
 import '@testing-library/jest-dom/vitest';
-import { vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, vi } from 'vitest';
 import React from 'react';
+
+// Tests must never write to the development databases configured in .env.
+const testDataDir = join(tmpdir(), `listmagify-test-${randomUUID()}`);
+process.env.AUTH_DB_PATH = join(testDataDir, 'auth.db');
+process.env.STATS_DB_PATH = join(testDataDir, 'metrics.db');
+afterAll(() => rmSync(testDataDir, { recursive: true, force: true }));
 
 // Mock next/image with a plain <img> element to avoid remotePatterns validation in unit tests.
 // Components use next/image for optimization but tests only care about rendered output.

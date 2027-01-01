@@ -149,6 +149,24 @@ describe('useSavedTracksIndex', () => {
       // Coverage is ensured by the batching test and integration tests
     }, 100);
 
+    it('does not check tracks again that are known not to be liked', async () => {
+      const [liked, notLiked, added] = ['a', 'b', 'c'].map((char) => char.repeat(22)) as [string, string, string];
+      mockApiFetch.mockResolvedValueOnce([true, false]).mockResolvedValueOnce([false]);
+      const { result } = renderHook(() => useSavedTracksIndex());
+      const check = async (ids: string[]) => {
+        await act(async () => {
+          result.current.ensureCoverage(ids);
+          await new Promise(resolve => setTimeout(resolve, 350));
+        });
+      };
+
+      await check([liked, notLiked]);
+      await check([liked, notLiked, added]);
+
+      const checkedIds = mockApiFetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).ids);
+      expect(checkedIds).toEqual([[liked, notLiked], [added]]);
+    });
+
     // Note: The batch test below is skipped because testing debounced async operations
     // with fake timers in Vitest/Jest is complex. The functionality is tested via
     // integration tests and the simpler synchronous tests above.

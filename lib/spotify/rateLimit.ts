@@ -7,6 +7,7 @@
 import { getProviderDisplayName } from '@/lib/music-provider/providerLabels';
 import { isMusicProviderId } from '@/lib/music-provider/providerId';
 import type { MusicProviderId } from '@/lib/music-provider/types';
+import { getQuotaBlockMs, saveQuotaBlock } from '@/lib/spotify/quotaBlocks';
 
 export type BackoffOptions = {
   maxRetries?: number;
@@ -21,6 +22,8 @@ export type RateLimitLogContext = {
   retryScope?: string;
   /** Identifies the API key and endpoint a used-up quota applies to */
   quotaKey?: string;
+  /** Awaited before every attempt, e.g. to spread out bursts */
+  beforeRequest?: () => Promise<void>;
 };
 
 /**
@@ -91,7 +94,6 @@ type RetryStreak = {
 
 const retryStreakByScope = new Map<string, RetryStreak>();
 const cooldownUntilByScope = new Map<string, number>();
-const quotaBlockedUntilByKey = new Map<string, number>();
 
 function parseRetryBudgetFromEnv(): number | undefined {
   const raw = process.env.PROVIDER_SAME_KIND_RETRY_ABORT_AFTER;
@@ -204,18 +206,9 @@ function createRateLimitError({ requestPath, providerId }: QuotaContext, retryAf
   });
 }
 
-function blockUntilQuotaResets(quotaKey: string, retryAfterMs: number): void {
-  const now = Date.now();
-  for (const [key, blockedUntil] of quotaBlockedUntilByKey) {
-    if (blockedUntil <= now) quotaBlockedUntilByKey.delete(key);
-  }
-  quotaBlockedUntilByKey.set(quotaKey, now + retryAfterMs);
-}
-
 /** Answers without a request while the endpoint's quota is known to be used up. */
 function throwIfQuotaBlocked(context: QuotaContext): void {
-  const blockedUntil = context.quotaKey ? quotaBlockedUntilByKey.get(context.quotaKey) : undefined;
-  const remainingMs = (blockedUntil ?? 0) - Date.now();
+  const remainingMs = context.quotaKey ? getQuotaBlockMs(context.quotaKey) : 0;
   if (remainingMs > 0) {
     throw createRateLimitError(context, remainingMs, true);
   }
@@ -228,7 +221,7 @@ async function throwIfQuotaExceeded(res: Response, context: QuotaContext, logTag
   const retryAfterSec = Number(res.headers.get('Retry-After') || NaN);
   console.warn(`${logTag} quota exceeded, not retrying`);
   const retryAfterMs = Number.isFinite(retryAfterSec) ? retryAfterSec * 1000 : DEFAULT_QUOTA_RETRY_MS;
-  if (context.quotaKey) blockUntilQuotaResets(context.quotaKey, retryAfterMs);
+  if (context.quotaKey) saveQuotaBlock(context.quotaKey, Date.now() + retryAfterMs);
   throw createRateLimitError(context, retryAfterMs, true);
 }
 
@@ -363,7 +356,6 @@ export async function withRateLimitRetry(
   };
   const maxWaitMs = 60 * 60 * 1000;
   const { context, logTag, retryScope } = buildRateLimitContext(requestPathOrContext);
-  throwIfQuotaBlocked(context);
 
   const shouldAbortForStreak = (kind: RetryKind): boolean => {
     const streak = noteRetry(retryScope, kind);
@@ -376,11 +368,18 @@ export async function withRateLimitRetry(
 
   for (let attempt = 1; attempt <= cfg.maxRetries + 1; attempt += 1) {
     let res: Response;
+    throwIfQuotaBlocked(context);
 
     const cooldownDelay = getCooldownDelayMs(retryScope);
     if (cooldownDelay > 0) {
       console.warn(`${logTag} respecting cooldown, waiting ${cooldownDelay}ms before attempt ${attempt}/${cfg.maxRetries}`);
       await sleep(cooldownDelay);
+    }
+
+    if (context.beforeRequest) {
+      await context.beforeRequest();
+      // The quota may have run out while this request waited.
+      throwIfQuotaBlocked(context);
     }
 
     try {

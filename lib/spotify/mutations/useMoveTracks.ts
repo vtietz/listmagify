@@ -7,10 +7,10 @@ import { apiFetch } from '@/lib/api/client';
 import { playlistTracksInfiniteByProvider } from '@/lib/api/queryKeys';
 import { applyReorderToInfinitePages } from '@/lib/dnd/sortUtils';
 import { DEFAULT_MUSIC_PROVIDER_ID } from '@/lib/music-provider/providerId';
-import { eventBus } from '@/lib/sync/eventBus';
 import { planMovesToTarget } from '@/lib/sync/reorderMoves';
 import { toast } from '@/lib/ui/toast';
 import { cancelPlaylistQueries, rollbackPlaylistCaches, snapshotPlaylistCaches } from './helpers';
+import { finishReorder, reloadOutsideDrag } from './reorderReload';
 import type { InfinitePlaylistData, MoveTracksParams } from './types';
 
 export function useMoveTracks() {
@@ -44,8 +44,8 @@ export function useMoveTracks() {
 
       return previous;
     },
-    onSuccess: (_data: unknown, { playlistId, providerId = DEFAULT_MUSIC_PROVIDER_ID }: MoveTracksParams) => {
-      eventBus.emit('playlist:update', { playlistId, providerId, cause: 'reorder' });
+    onSuccess: ({ snapshotId }: { snapshotId: string | null }, { playlistId, providerId = DEFAULT_MUSIC_PROVIDER_ID }: MoveTracksParams) => {
+      finishReorder(queryClient, playlistId, providerId, snapshotId);
     },
     onError: (
       error: Error,
@@ -58,7 +58,7 @@ export function useMoveTracks() {
         });
       }
       // Some of the moves may have been applied: show the playlist's real state
-      queryClient.invalidateQueries({ queryKey: playlistTracksInfiniteByProvider(playlistId, providerId) });
+      reloadOutsideDrag(queryClient, playlistTracksInfiniteByProvider(playlistId, providerId));
       toast.error(`Failed to move tracks: ${error.message}`);
     },
   });

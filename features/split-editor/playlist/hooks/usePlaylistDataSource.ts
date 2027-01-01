@@ -9,6 +9,7 @@ import { usePlaylistTracksInfinite } from '@features/split-editor/playlist/hooks
 import { useLikedVirtualPlaylist, isLikedSongsPlaylist, LIKED_SONGS_METADATA } from '@features/playlists/hooks/useLikedVirtualPlaylist';
 import { useSavedTracksIndex } from '@features/playlists/hooks/useSavedTracksIndex';
 import { useCapturePlaylist } from '@features/playlists/hooks/useRecommendations';
+import { isRateLimitedError } from '@/lib/api/client';
 import { useProviderQueryEnabled } from '@features/auth/hooks/useProviderQueryEnabled';
 import type { MusicProviderId } from '@/lib/music-provider/types';
 
@@ -39,7 +40,7 @@ export function usePlaylistDataSource(
     isFetchingNextPage: isAutoLoading,
     isRefetching,
     hasLoadedAll,
-    error,
+    error: loadError,
     dataUpdatedAt,
   } = isLikedPlaylist
     ? {
@@ -62,6 +63,9 @@ export function usePlaylistDataSource(
         error: regularPlaylistData.error,
         dataUpdatedAt: regularPlaylistData.dataUpdatedAt,
       };
+
+  // A rate limit is temporary, so it must not replace the tracks loaded before.
+  const error = tracks.length > 0 && isRateLimitedError(loadError) ? null : loadError;
 
   // Saved tracks index for liked status
   const { isLiked, toggleLiked, ensureCoverage } = useSavedTracksIndex(providerId);

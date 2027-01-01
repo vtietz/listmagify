@@ -17,7 +17,7 @@
  * - collision.ts - Collision detection
  */
 
-import { useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 import {
   KeyboardSensor,
   PointerSensor,
@@ -39,6 +39,7 @@ import { useContinuousAutoScroll } from './useAutoScrollEdge';
 import { useHydratedCompactMode } from '@features/split-editor/stores/useCompactModeStore';
 import { usePlayerStore } from '@features/player/hooks/usePlayerStore';
 import { useAddTracks, useMoveTracks, useRemoveTracks, useReorderTracks } from '@/lib/spotify/playlistMutations';
+import { holdReorderReloads } from '@/lib/spotify/mutations/reorderReload';
 import { usePendingActions } from '@features/split-editor/hooks/usePendingActions';
 import { TABLE_HEADER_HEIGHT, TABLE_HEADER_HEIGHT_COMPACT } from '@/components/split-editor/constants';
 import type { Track } from '@/lib/music-provider/types';
@@ -129,6 +130,9 @@ export function useDndOrchestrator(panels: PanelConfig[]): UseDndOrchestratorRet
   const reorderTracks = useReorderTracks();
   const moveTracks = useMoveTracks();
   const { enqueuePendingFromBrowseDrop } = usePendingActions();
+
+  const isDragging = activeId !== null;
+  useEffect(() => (isDragging ? holdReorderReloads() : undefined), [isDragging]);
 
   // Check if any mutations are pending
   const isMutationPending = [addTracks, removeTracks, reorderTracks, moveTracks].some((mutation) => mutation.isPending);

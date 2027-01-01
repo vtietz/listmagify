@@ -20,6 +20,7 @@ import { getProviderDisplayName } from '@/lib/music-provider/providerLabels';
 import { getSessionFromDb } from '@/lib/auth/sessionFromDb';
 import { describeMissingSession } from '@/lib/auth/missingSessionMessage';
 import { notifyReauthRequired } from '@/lib/sync/reauthNotifier';
+import { postponeWhileQuotaUsedUp } from '@/lib/sync/quotaPause';
 import {
   createSyncRun,
   updateSyncRun,
@@ -112,6 +113,13 @@ function markRunFailedForMissingSession(
   }
 }
 
+/** Schedules what a used-up quota left undone, without judging the health of the pair. */
+function finishStoppedByQuota(pair: SyncPair, quotaResetAt: number): void {
+  if (pair.syncInterval !== 'off') {
+    setNextRunAtFromNow(pair.id, quotaResetAt - Date.now());
+  }
+}
+
 function finishScheduledSuccess(pair: SyncPair, activity: SyncActivity): void {
   resetConsecutiveFailures(pair.id);
   if (pair.syncInterval !== 'off') {
@@ -141,6 +149,12 @@ function parseRetryAfterMsFromError(error: unknown, message: string): number | u
 
 function handleScheduledFailure(pair: SyncPair, message: string, error: unknown): void {
   const retryAfterMs = parseRetryAfterMsFromError(error, message);
+
+  // Not a problem of the pair: counting it would stop the pair after a few long quota blocks.
+  if (error instanceof RateLimitError && error.isQuotaExceeded) {
+    setNextRunAtFromNow(pair.id, error.retryAfterMs);
+    return;
+  }
 
   incrementConsecutiveFailures(pair.id);
 
@@ -305,7 +319,11 @@ async function executeSyncRunInternal(
     result,
   });
 
-  finishScheduledSuccess(pair, activity);
+  if (result.quotaResetAt === undefined) {
+    finishScheduledSuccess(pair, activity);
+  } else {
+    finishStoppedByQuota(pair, result.quotaResetAt);
+  }
   console.debug('[sync/executor] complete', {
     runId,
     pairId: pair.id,
@@ -488,8 +506,13 @@ function buildSnapshotOptions(matchThresholds?: SyncMatchThresholds): SnapshotOp
 /**
  * Convenience: create the run and execute it in one call.
  * Used by the scheduler which needs to await completion for concurrency tracking.
+ * Returns null when a scheduled sync was postponed because the provider quota is used up.
  */
-export async function executeSyncPair(options: ExecuteSyncOptions): Promise<string> {
+export async function executeSyncPair(options: ExecuteSyncOptions): Promise<string | null> {
+  if (options.triggeredBy === 'scheduler' && await postponeWhileQuotaUsedUp(options.pair)) {
+    return null;
+  }
+
   const runId = initiateSyncRun(options);
   await executeSyncRun(runId, options);
   return runId;

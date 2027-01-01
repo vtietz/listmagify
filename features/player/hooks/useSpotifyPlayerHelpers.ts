@@ -2,13 +2,53 @@ import type { MutableRefObject } from 'react';
 import type { PlaybackDevice, PlaybackState } from '@/lib/music-provider/types';
 import { usePlayerStore, type PlaybackContext } from './usePlayerStore';
 
-export const POLL_INTERVAL = 5000; // Poll playback state every 5 seconds
+export const POLL_INTERVAL = 5000; // While something plays, or just did
+export const IDLE_POLL_INTERVAL = 30_000;
+/** The provider may report the old state right after a control action, and between two tracks. */
+export const ACTIVE_GRACE_MS = 30_000;
+/** Without playback for this long, only a control action or returning to the tab asks again. */
+export const IDLE_POLL_MAX_MS = 5 * 60_000;
 
-/** Pauses polling until a rate limit or used-up quota has reset. */
-export function getPlaybackPollInterval(error: unknown, errorUpdatedAt: number): number {
+let lastPlaybackActivityAt: number | null = null;
+
+/** Call when something plays, or the user operates the player. */
+export function notePlaybackActivity(): void {
+  lastPlaybackActivityAt = Date.now();
+}
+
+/** Keeps the time of the last activity up to date with what the provider reports. */
+export function trackPlaybackActivity(isPlaying: boolean): void {
+  if (isPlaying) {
+    notePlaybackActivity();
+  } else {
+    // Nothing has played since the page was opened: start with the idle interval.
+    lastPlaybackActivityAt ??= Date.now() - ACTIVE_GRACE_MS;
+  }
+}
+
+function getRetryAfterMs(error: unknown): number | undefined {
   const retryAfterMs = (error as { retryAfterMs?: unknown } | null)?.retryAfterMs;
-  if (typeof retryAfterMs !== 'number') return POLL_INTERVAL;
-  return Math.max(POLL_INTERVAL, errorUpdatedAt + retryAfterMs - Date.now());
+  return typeof retryAfterMs === 'number' ? retryAfterMs : undefined;
+}
+
+export function isPlaybackPollingBlocked(error: unknown, errorUpdatedAt: number): boolean {
+  const retryAfterMs = getRetryAfterMs(error);
+  return retryAfterMs !== undefined && errorUpdatedAt + retryAfterMs > Date.now();
+}
+
+/**
+ * Polls often only while something plays, stops when nothing has for a while, and
+ * pauses until a rate limit or used-up quota has reset.
+ */
+export function getPlaybackPollInterval(error: unknown, errorUpdatedAt: number): number | false {
+  const retryAfterMs = getRetryAfterMs(error);
+  if (retryAfterMs !== undefined) {
+    return Math.max(POLL_INTERVAL, errorUpdatedAt + retryAfterMs - Date.now());
+  }
+
+  const idleMs = lastPlaybackActivityAt === null ? 0 : Date.now() - lastPlaybackActivityAt;
+  if (idleMs < ACTIVE_GRACE_MS) return POLL_INTERVAL;
+  return idleMs < IDLE_POLL_MAX_MS ? IDLE_POLL_INTERVAL : false;
 }
 
 export interface DevicesResponse {

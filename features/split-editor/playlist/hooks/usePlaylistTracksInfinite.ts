@@ -13,9 +13,12 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
-import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api/client';
+import { useRetryAfterRateLimit } from '@features/playlists/hooks/useRetryAfterRateLimit';
 import { playlistTracksInfiniteByProvider } from '@/lib/api/queryKeys';
+import { getQuerySignal } from '@/lib/api/querySignal';
+import { loadPageOutsideDrag } from '@/lib/spotify/mutations/reorderReload';
 import type { MusicProviderId } from '@/lib/music-provider/types';
 import type { Track } from '@/lib/music-provider/types';
 
@@ -85,13 +88,14 @@ function buildPlaylistTracksUrl(
 function createPlaylistTracksQueryFn(
   playlistId: string | null | undefined,
   providerId: MusicProviderId
-): ({ pageParam }: { pageParam: string | null }) => Promise<PlaylistTracksPage> {
-  return async ({ pageParam = null }) => {
+): (context: { pageParam: string | null; signal: AbortSignal }) => Promise<PlaylistTracksPage> {
+  return async (context) => {
     if (!playlistId) {
       throw new Error('No playlist ID');
     }
 
-    return apiFetch<PlaylistTracksPage>(buildPlaylistTracksUrl(playlistId, providerId, pageParam));
+    const signal = await getQuerySignal(context);
+    return apiFetch<PlaylistTracksPage>(buildPlaylistTracksUrl(playlistId, providerId, context.pageParam), { signal });
   };
 }
 
@@ -101,13 +105,13 @@ function createPlaylistTracksQueryFn(
  * until the server reports no further pages.
  */
 function shouldLoadNextPage(params: {
-  playlistId: string | null | undefined;
+  isEnabled: boolean;
   hasNextPage: boolean;
   isFetching: boolean;
   isFetchNextPageError: boolean;
   isPlaceholderData: boolean;
 }): boolean {
-  return !!params.playlistId
+  return params.isEnabled
     && params.hasNextPage
     && !params.isFetching
     && !params.isFetchNextPageError
@@ -176,6 +180,9 @@ export function usePlaylistTracksInfinite({
   providerId = 'spotify',
   enabled = true,
 }: UsePlaylistTracksInfiniteOptions): UsePlaylistTracksInfiniteResult {
+  const queryClient = useQueryClient();
+  const queryKey = useMemo(() => getPlaylistTracksQueryKey(playlistId, providerId), [playlistId, providerId]);
+  const isEnabled = shouldEnablePlaylistTracksQuery(enabled, playlistId);
   const queryResult = useInfiniteQuery<
     PlaylistTracksPage,
     Error,
@@ -183,11 +190,11 @@ export function usePlaylistTracksInfinite({
     readonly unknown[],
     string | null
   >({
-    queryKey: getPlaylistTracksQueryKey(playlistId, providerId),
+    queryKey,
     queryFn: createPlaylistTracksQueryFn(playlistId, providerId),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage: PlaylistTracksPage) => lastPage.nextCursor,
-    enabled: shouldEnablePlaylistTracksQuery(enabled, playlistId),
+    enabled: isEnabled,
     staleTime: 30000, // 30 seconds
     // Keep previous data only while a playlist is still selected.
     // Avoid carrying stale tracks across provider switches that clear playlistId.
@@ -222,17 +229,20 @@ export function usePlaylistTracksInfinite({
   const pageCount = data?.pages.length ?? 0;
   useEffect(() => {
     if (!shouldLoadNextPage({
-      playlistId,
+      isEnabled,
       hasNextPage: Boolean(hasNextPage),
       isFetching,
       isFetchNextPageError,
       isPlaceholderData,
     })) {
-      return;
+      return undefined;
     }
 
-    void fetchNextPage();
-  }, [playlistId, pageCount, hasNextPage, isFetching, isFetchNextPageError, isPlaceholderData, fetchNextPage]);
+    return loadPageOutsideDrag({ queryClient, queryKey, load: () => fetchNextPage({ cancelRefetch: false }) });
+  }, [queryClient, queryKey, isEnabled, pageCount, hasNextPage, isFetching, isFetchNextPageError, isPlaceholderData, fetchNextPage]);
+
+  // A failed page stops the loading above, so it has to be asked for again.
+  useRetryAfterRateLimit(queryResult, queryKey, isEnabled);
 
   // Flatten all pages into a single tracks array with stable reference
   // Include dataUpdatedAt in deps to trigger re-memoization when cache is updated via setQueryData

@@ -17,11 +17,12 @@ import {
 import { useSavedTracksStore } from '@features/playlists/hooks/useSavedTracksIndex';
 
 // Mock apiFetch
-vi.mock('@/lib/api/client', () => ({
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/client')>()),
   apiFetch: vi.fn(),
 }));
 
-import { apiFetch } from '@/lib/api/client';
+import { apiFetch, RateLimitApiError } from '@/lib/api/client';
 
 const mockApiFetch = vi.mocked(apiFetch);
 
@@ -115,7 +116,7 @@ describe('useLikedVirtualPlaylist', () => {
       expect(result.current.isLoading).toBe(false);
     });
 
-    expect(mockApiFetch).toHaveBeenCalledWith('/api/liked/tracks?provider=spotify&limit=50');
+    expect(mockApiFetch).toHaveBeenCalledWith('/api/liked/tracks?provider=spotify&limit=50', { signal: expect.any(AbortSignal) });
     expect(result.current.allTracks).toHaveLength(2);
     expect(result.current.allTracks[0]!.name).toBe('Track 1');
   });
@@ -135,7 +136,7 @@ describe('useLikedVirtualPlaylist', () => {
       expect(result.current.isLoading).toBe(false);
     });
 
-    expect(mockApiFetch).toHaveBeenCalledWith('/api/liked/tracks?provider=tidal&limit=50');
+    expect(mockApiFetch).toHaveBeenCalledWith('/api/liked/tracks?provider=tidal&limit=50', { signal: expect.any(AbortSignal) });
     expect(result.current.allTracks).toHaveLength(1);
   });
 
@@ -162,6 +163,37 @@ describe('useLikedVirtualPlaylist', () => {
     }, { timeout: 2000 });
 
     expect(result.current.allTracks).toHaveLength(2);
+  });
+
+  it('should ask for a page refused by a rate limit only once it is allowed again', async () => {
+    mockApiFetch
+      .mockResolvedValueOnce({ tracks: [{ id: 'track-1' }], total: 2, nextCursor: 'cursor-1' })
+      .mockRejectedValueOnce(new RateLimitApiError('quota', 1500, {}))
+      .mockResolvedValueOnce({ tracks: [{ id: 'track-2' }], total: 2, nextCursor: null });
+    const { result } = renderHook(() => useLikedVirtualPlaylist(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(mockApiFetch).toHaveBeenCalledTimes(2);
+
+    await waitFor(() => expect(result.current.allTracks).toHaveLength(2), { timeout: 3000 });
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('should not retry from panels that only mount the query', async () => {
+    mockApiFetch
+      .mockResolvedValueOnce({ tracks: [{ id: 'track-1' }], total: 2, nextCursor: 'cursor-1' })
+      .mockRejectedValue(new RateLimitApiError('quota', 1000, {}));
+    const wrapper = createWrapper();
+    const { result, rerender } = renderHook(
+      ({ enabled }) => [useLikedVirtualPlaylist('spotify', { enabled }), useLikedVirtualPlaylist('spotify', { enabled: false })],
+      { wrapper, initialProps: { enabled: true } },
+    );
+    await waitFor(() => expect(result.current[1]!.error).toBeTruthy());
+
+    rerender({ enabled: false });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(mockApiFetch).toHaveBeenCalledTimes(2);
   });
 
   it('should update global likedSet when tracks are fetched', async () => {

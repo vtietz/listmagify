@@ -1,11 +1,8 @@
 import { requiresLikedTracksVerification } from '@/lib/music-provider/capabilities';
 import { toProviderTrackId } from '@/lib/music-provider/trackCodec';
 import type { MusicProvider, MusicProviderId } from '@/lib/music-provider/types';
+import { errorMessage, type ApplyErrors } from '@/lib/sync/applyErrors';
 import { LIKED_TRACKS_BATCH_SIZE } from '@/lib/sync/likedSongs';
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 function chunk<T>(arr: T[], size: number): T[][] {
   const chunks: T[][] = [];
@@ -34,6 +31,7 @@ async function applyLikedTracksBatchWithFallback(
   provider: MusicProvider,
   ids: string[],
   action: 'save' | 'remove',
+  errors: ApplyErrors,
 ): Promise<{ appliedCount: number; failedIds: string[]; fallbackErrors: string[] }> {
   const sanitizedIds = sanitizeTrackIdsForLibrary(ids);
   if (sanitizedIds.length === 0) {
@@ -54,6 +52,7 @@ async function applyLikedTracksBatchWithFallback(
       appliedCount += 1;
     } catch (err) {
       failedIds.push(id);
+      errors.noteCause(err);
       if (fallbackErrors.length < 3) {
         fallbackErrors.push(errorMessage(err));
       }
@@ -93,6 +92,7 @@ async function saveLikedBatch(
   providerId: MusicProviderId,
   sanitizedIds: string[],
   originalBatchLength: number,
+  errors: ApplyErrors,
 ): Promise<{ count: number; error: string | null }> {
   try {
     await provider.saveTracks({ ids: sanitizedIds });
@@ -112,7 +112,7 @@ async function saveLikedBatch(
 
     return { count: verification.confirmedCount, error: null };
   } catch (err) {
-    const fallback = await applyLikedTracksBatchWithFallback(provider, sanitizedIds, 'save');
+    const fallback = await applyLikedTracksBatchWithFallback(provider, sanitizedIds, 'save', errors);
     const sampleFailedIds = fallback.failedIds.slice(0, 5).join(', ');
     const fallbackErrorSummary = fallback.fallbackErrors.length > 0
       ? `; sample fallback errors: ${fallback.fallbackErrors.join(' | ')}`
@@ -144,8 +144,8 @@ export async function applyBatchedLikedAdds(
   uris: string[],
   provider: MusicProvider,
   providerId: MusicProviderId,
-): Promise<{ count: number; errors: string[] }> {
-  const errors: string[] = [];
+  errors: ApplyErrors,
+): Promise<number> {
   let count = 0;
 
   for (const batch of chunk(uris, LIKED_TRACKS_BATCH_SIZE)) {
@@ -155,22 +155,22 @@ export async function applyBatchedLikedAdds(
       continue;
     }
 
-    const result = await saveLikedBatch(provider, providerId, sanitizedIds, batch.length);
+    const result = await saveLikedBatch(provider, providerId, sanitizedIds, batch.length, errors);
     count += result.count;
     if (result.error) {
-      errors.push(result.error);
+      errors.add(result.error);
     }
   }
 
-  return { count, errors };
+  return count;
 }
 
 export async function applyBatchedLikedRemoves(
   uris: string[],
   provider: MusicProvider,
   providerId: MusicProviderId,
-): Promise<{ count: number; errors: string[] }> {
-  const errors: string[] = [];
+  errors: ApplyErrors,
+): Promise<number> {
   let count = 0;
 
   for (const batch of chunk(uris, LIKED_TRACKS_BATCH_SIZE)) {
@@ -182,7 +182,7 @@ export async function applyBatchedLikedRemoves(
       await provider.removeTracks({ ids: sanitizedIds });
       count += sanitizedIds.length;
     } catch (err) {
-      const fallback = await applyLikedTracksBatchWithFallback(provider, sanitizedIds, 'remove');
+      const fallback = await applyLikedTracksBatchWithFallback(provider, sanitizedIds, 'remove', errors);
       count += fallback.appliedCount;
 
       const sampleFailedIds = fallback.failedIds.slice(0, 5).join(', ');
@@ -199,7 +199,7 @@ export async function applyBatchedLikedRemoves(
           cause: errorMessage(err),
         });
       } else {
-        errors.push(
+        errors.add(
           `Remove-tracks batch failed (${batch.length} tracks): ${errorMessage(err)}. `
           + `Recovered ${fallback.appliedCount}, failed ${fallback.failedIds.length}`
           + (fallback.failedIds.length > 0 ? `; sample failed IDs: ${sampleFailedIds}` : '')
@@ -209,5 +209,5 @@ export async function applyBatchedLikedRemoves(
     }
   }
 
-  return { count, errors };
+  return count;
 }

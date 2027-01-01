@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth';
 import { isUserAllowedForStats, getAllSessionUserIds } from '@/lib/metrics/env';
 import { hashUserId } from '@/lib/metrics/logger';
+import { getProviderRequestStats } from '@/lib/metrics/providerRequests';
 import { getAllSyncPairsWithLatestRun, listSyncRunsForPair } from '@/lib/sync/syncStore';
 import { getRecentImportJobsAdmin } from '@/lib/import/importStore';
 import { getAllTokenStatuses } from '@/lib/auth/tokenStore';
@@ -83,6 +84,7 @@ export async function GET() {
           pairs,
         },
         importJobs,
+        providerRequests: getProviderRequestStats(),
         tokenStatus: { tokens: tokenStatuses },
         workerStatus: {
           syncSchedulerEnabled: process.env.SYNC_SCHEDULER_ENABLED === 'true',

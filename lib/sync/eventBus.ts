@@ -11,6 +11,8 @@ type EventMap = {
     providerId: MusicProviderId;
     cause: 'reorder' | 'add' | 'remove' | 'metadata' | 'sync';
     syncOriginated?: boolean;
+    /** The cached tracks already show the change and are loaded again later, so panels do nothing */
+    isReloadScheduled?: boolean;
   };
   'playlist:reload': { playlistId: string; providerId: MusicProviderId };
 };

@@ -4,16 +4,31 @@
 
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api/client';
-import {
-  playlistMetaByProvider,
-  playlistPermissionsByProvider,
-} from '@/lib/api/queryKeys';
+import { playlistMetaByProvider } from '@/lib/api/queryKeys';
 import { getLikedPlaylistMetadata, isLikedSongsPlaylist } from '@features/playlists/hooks/useLikedVirtualPlaylist';
 import { useProviderQueryEnabled } from '@features/auth/hooks/useProviderQueryEnabled';
+import { useProviderUserId } from '@shared/hooks/useProviderUserId';
 import type { MusicProviderId } from '@/lib/music-provider/types';
+
+type PlaylistMetaData = {
+  id: string;
+  name: string;
+  description: string;
+  owner: { id: string; displayName: string };
+  collaborative: boolean;
+  tracksTotal: number;
+  isPublic: boolean;
+};
+
+/** Undefined until the playlist and, where it matters, the user are known. */
+function resolveIsEditable(playlist: PlaylistMetaData | undefined, userId: string | undefined): boolean | undefined {
+  if (!playlist) return undefined;
+  if (playlist.collaborative) return true;
+  return userId === undefined ? undefined : playlist.owner?.id === userId;
+}
 
 export function usePlaylistMetaPermissions(
   playlistId: string | null | undefined,
@@ -35,15 +50,7 @@ export function usePlaylistMetaPermissions(
         : ['playlist', null],
     queryFn: async () => {
       if (!playlistId || isLikedPlaylist) throw new Error('No playlist ID');
-      return apiFetch<{
-        id: string;
-        name: string;
-        description: string;
-        owner: { id: string; displayName: string };
-        collaborative: boolean;
-        tracksTotal: number;
-        isPublic: boolean;
-      }>(`/api/playlists/${playlistId}?provider=${providerId}`);
+      return apiFetch<PlaylistMetaData>(`/api/playlists/${playlistId}?provider=${providerId}`);
     },
     enabled: !!playlistId && !isLikedPlaylist && isProviderReady,
     staleTime: 60000,
@@ -62,21 +69,13 @@ export function usePlaylistMetaPermissions(
     }
   }, [playlistMetaData, isLikedPlaylist, likedPlaylistMetadata]);
 
-  // Permissions query
-  const { data: permissionsData } = useQuery({
-    queryKey:
-      playlistId && !isLikedPlaylist
-        ? playlistPermissionsByProvider(playlistId, providerId)
-        : ['playlist-permissions', null],
-    queryFn: async () => {
-      if (!playlistId || isLikedPlaylist) throw new Error('No playlist ID');
-      return apiFetch<{ isEditable: boolean }>(
-        `/api/playlists/${playlistId}/permissions?provider=${providerId}`
-      );
-    },
-    enabled: !!playlistId && !isLikedPlaylist && isProviderReady,
-    staleTime: 60000,
-  });
+  // The metadata names the owner, so permissions need no request of their own.
+  const userId = useProviderUserId(providerId, !!playlistId && !isLikedPlaylist && isProviderReady);
+  const canEdit = resolveIsEditable(playlistMetaData, userId);
+  const permissionsData = useMemo(
+    () => (canEdit === undefined ? undefined : { isEditable: canEdit }),
+    [canEdit],
+  );
 
   // Liked songs are never editable
   const isEditable = isLikedPlaylist ? false : (permissionsData?.isEditable || false);

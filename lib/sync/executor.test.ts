@@ -40,7 +40,9 @@ vi.mock('@/lib/sync/mirrorStore', () => ({
   savePairMirror: vi.fn(),
 }));
 
-import { executeSyncRun } from '@/lib/sync/executor';
+import { executeSyncPair, executeSyncRun } from '@/lib/sync/executor';
+import { buildQuotaKey, saveQuotaBlock } from '@/lib/spotify/quotaBlocks';
+import { RateLimitError } from '@/lib/spotify/rateLimit';
 import { loadPairMirror, savePairMirror } from '@/lib/sync/mirrorStore';
 import { createBackgroundProvider } from '@/lib/sync/backgroundProvider';
 import { captureSnapshot, captureSnapshotWithChangeToken, fetchPlaylistSnapshotId } from '@/lib/sync/snapshot';
@@ -49,7 +51,9 @@ import { getSessionFromDb } from '@/lib/auth/sessionFromDb';
 import { notifyReauthRequired } from '@/lib/sync/reauthNotifier';
 import {
   advanceNextRunAt,
+  createSyncRun,
   incrementConsecutiveFailures,
+  setNextRunAtFromNow,
   updateSyncRun,
   updateSyncPairSnapshotIds,
   updateSyncPairBidirectionalMetadata,
@@ -497,5 +501,74 @@ describe('executeSyncRun smart scheduling', () => {
 
     expect(mockedCaptureSnapshot).toHaveBeenCalledTimes(2);
     expect(mockedAdvanceNextRunAt).toHaveBeenCalledWith(pair.id, 'unchanged');
+  });
+});
+
+describe('used-up provider quota', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedCreateBackgroundProvider.mockResolvedValue({} as never);
+    mockedFetchPlaylistSnapshotId.mockResolvedValue(null);
+  });
+
+  it.each([
+    ['reading the playlist', 'GET', '/playlists/{id}/items', 'a-to-b'],
+    ['searching tracks to add', 'GET', '/search', 'bidirectional'],
+    ['writing the playlist', 'POST', '/playlists/{id}/items', 'b-to-a'],
+  ] as const)('postpones a scheduled sync without a run while the quota for %s is used up', async (_use, method, path, direction) => {
+    const credentialId = `paused-${method}-${path}`;
+    mockedGetSessionFromDb.mockResolvedValue({ accessToken: 't', credentialId } as never);
+    saveQuotaBlock(buildQuotaKey('spotify', credentialId, method, path), Date.now() + 3_600_000);
+
+    await expect(executeSyncPair({ pair: { ...createPair(), direction }, triggeredBy: 'scheduler' })).resolves.toBeNull();
+
+    expect(createSyncRun).not.toHaveBeenCalled();
+    const delayMs = vi.mocked(setNextRunAtFromNow).mock.calls[0]?.[1];
+    expect(delayMs).toBeGreaterThan(3_590_000);
+    expect(delayMs).toBeLessThanOrEqual(3_600_000);
+  });
+
+  it.each([
+    ['no sync uses', 'GET', '/me/playlists', 'bidirectional'],
+    ['only liked songs use', 'GET', '/me/tracks', 'bidirectional'],
+    ['only a written side uses', 'POST', '/playlists/{id}/items', 'a-to-b'],
+  ] as const)('runs although the quota of an endpoint %s is used up', async (_use, method, path, direction) => {
+    const credentialId = `unrelated-${method}-${path}`;
+    mockedGetSessionFromDb.mockResolvedValue({ accessToken: 't', credentialId } as never);
+    mockedCaptureSnapshot.mockRejectedValue(new Error('stop here'));
+    vi.mocked(createSyncRun).mockReturnValue({ id: 'run-1' } as never);
+    saveQuotaBlock(buildQuotaKey('spotify', credentialId, method, path), Date.now() + 3_600_000);
+
+    await expect(executeSyncPair({ pair: { ...createPair(), direction }, triggeredBy: 'scheduler' })).resolves.toBe('run-1');
+
+    expect(setNextRunAtFromNow).not.toHaveBeenCalled();
+  });
+
+  it('continues at the reset when writing the tracks used up the quota', async () => {
+    mockedGetSessionFromDb.mockResolvedValue({ accessToken: 't' } as never);
+    const source = makeSnapshot('spotify', 'spotify-playlist', ['a'], 's1');
+    const target = makeSnapshot('tidal', 'tidal-playlist', ['a'], 't1');
+    mockedCaptureSnapshot.mockResolvedValueOnce(source).mockResolvedValueOnce(target);
+    mockedCaptureAfterSync.mockResolvedValueOnce(source).mockResolvedValueOnce(target);
+    mockedApplySyncPlan.mockResolvedValue({
+      added: 0, removed: 0, unresolved: [], errors: ['Add batch failed'], quotaResetAt: Date.now() + 3_600_000,
+    });
+
+    await executeSyncRun('run-1', { pair: createPair(), triggeredBy: 'scheduler' });
+
+    expect(mockedAdvanceNextRunAt).not.toHaveBeenCalled();
+    expect(mockedIncrementConsecutiveFailures).not.toHaveBeenCalled();
+    const delayMs = vi.mocked(setNextRunAtFromNow).mock.calls[0]?.[1];
+    expect(delayMs).toBeGreaterThan(3_590_000);
+  });
+
+  it('does not count running out of quota as a failure of the pair', async () => {
+    mockedGetSessionFromDb.mockResolvedValue({ accessToken: 't' } as never);
+    mockedCaptureSnapshot.mockRejectedValue(new RateLimitError(3_600_000, '/search', { isQuotaExceeded: true }));
+
+    await executeSyncRun('run-1', { pair: createPair(), triggeredBy: 'scheduler' });
+
+    expect(mockedIncrementConsecutiveFailures).not.toHaveBeenCalled();
+    expect(setNextRunAtFromNow).toHaveBeenCalledWith('pair-1', 3_600_000);
   });
 });

@@ -43,4 +43,29 @@ export const authMigrations: Migration[] = [
       ALTER TABLE user_tokens ADD COLUMN reauth_notified_at TEXT;
     `,
   },
+  {
+    version: 3,
+    name: 'create_quota_blocks',
+    sql: `
+      -- Endpoints whose request quota is used up, shared by web server and sync worker
+      CREATE TABLE IF NOT EXISTS quota_blocks (
+        app_key TEXT NOT NULL,
+        quota_key TEXT NOT NULL,
+        blocked_until INTEGER NOT NULL,
+        PRIMARY KEY(app_key, quota_key)
+      );
+    `,
+  },
+  {
+    version: 4,
+    name: 'create_request_budgets',
+    sql: `
+      -- Requests each API key may send right now, shared by web server and sync worker
+      CREATE TABLE IF NOT EXISTS request_budgets (
+        credential_key TEXT PRIMARY KEY,
+        available REAL NOT NULL,
+        refilled_at INTEGER NOT NULL
+      );
+    `,
+  },
 ];

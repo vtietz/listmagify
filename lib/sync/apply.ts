@@ -8,6 +8,21 @@ interface UnresolvedEntry {
   targetProvider?: MusicProviderId;
 }
 
+type ProviderOverrides = MusicProvider | Partial<Record<MusicProviderId, MusicProvider>>;
+
+/** Supports a map (unified executor) and a single provider, which then stands in for the target (legacy). */
+function resolveOverride(
+  overrides: ProviderOverrides | undefined,
+  providerId: MusicProviderId,
+  targetProviderId: MusicProviderId,
+): MusicProvider | undefined {
+  if (!overrides) return undefined;
+  if (typeof (overrides as MusicProvider).addTracks === 'function') {
+    return providerId === targetProviderId ? (overrides as MusicProvider) : undefined;
+  }
+  return (overrides as Partial<Record<MusicProviderId, MusicProvider>>)[providerId];
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -24,7 +39,7 @@ interface UnresolvedEntry {
  */
 export async function applySyncPlan(
   plan: SyncPlan,
-  providerOverrides?: MusicProvider | Partial<Record<MusicProviderId, MusicProvider>>,
+  providerOverrides?: ProviderOverrides,
 ): Promise<SyncApplyResult> {
   // Group items by their target provider
   const itemsByProvider = new Map<MusicProviderId, SyncDiffItem[]>();
@@ -44,6 +59,7 @@ export async function applySyncPlan(
   let totalRemoved = 0;
   const allUnresolved: UnresolvedEntry[] = [];
   const allErrors: string[] = [];
+  let quotaResetAt: number | undefined;
   const addedKeys: NonNullable<SyncApplyResult['addedKeys']> = {};
 
   const targetOrderProviders = new Set(
@@ -62,17 +78,7 @@ export async function applySyncPlan(
       continue;
     }
 
-    // Resolve provider override: supports both a single MusicProvider (legacy)
-    // and a Record<MusicProviderId, MusicProvider> map (unified executor)
-    let override: MusicProvider | undefined;
-    if (providerOverrides) {
-      if (typeof (providerOverrides as MusicProvider).addTracks === 'function') {
-        // Legacy: single provider override for target only
-        override = providerId === plan.targetProvider ? (providerOverrides as MusicProvider) : undefined;
-      } else {
-        override = (providerOverrides as Partial<Record<MusicProviderId, MusicProvider>>)[providerId];
-      }
-    }
+    const override = resolveOverride(providerOverrides, providerId, plan.targetProvider);
     const desiredOrder = plan.targetOrder?.[providerId];
     const result = await applySide(items, providerId, playlistId, desiredOrder, override, plan.trackKeys?.[providerId]);
 
@@ -81,6 +87,9 @@ export async function applySyncPlan(
     totalRemoved += result.removed;
     allUnresolved.push(...result.unresolved);
     allErrors.push(...result.errors);
+    if (result.quotaResetAt !== undefined) {
+      quotaResetAt = Math.max(quotaResetAt ?? 0, result.quotaResetAt);
+    }
   }
 
   const unresolvedDetails: UnresolvedTrackInfo[] = allUnresolved.map((entry) => {
@@ -107,6 +116,7 @@ export async function applySyncPlan(
     removed: totalRemoved,
     unresolved: unresolvedDetails,
     errors: allErrors,
+    ...(quotaResetAt === undefined ? {} : { quotaResetAt }),
     addedKeys,
   };
 }

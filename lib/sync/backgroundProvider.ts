@@ -13,7 +13,7 @@ import { describeMissingSession } from '@/lib/auth/missingSessionMessage';
 const backgroundProviderFactories: Record<MusicProviderId, (getSession: () => Promise<{ accessToken: string }>) => Promise<MusicProvider>> = {
   spotify: async (getSession) => {
     const { createSpotifyProvider } = await import('@/lib/music-provider/spotify/provider');
-    return createSpotifyProvider({ getSession });
+    return createSpotifyProvider({ getSession, priority: 'background' });
   },
   tidal: async (getSession) => {
     const { createTidalProvider } = await import('@/lib/music-provider/tidal/provider');

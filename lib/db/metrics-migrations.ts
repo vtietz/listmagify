@@ -366,4 +366,21 @@ export const metricsMigrations: Migration[] = [
       ALTER TABLE error_reports ADD COLUMN error_context_json TEXT;
     `,
   },
+  {
+    version: 17,
+    name: 'add_provider_requests',
+    sql: `
+      -- Requests sent to provider APIs, counted per hour (UTC, "YYYY-MM-DDTHH")
+      CREATE TABLE IF NOT EXISTS provider_requests (
+        hour TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        source TEXT NOT NULL,
+        endpoint TEXT NOT NULL,
+        requests INTEGER NOT NULL DEFAULT 0,
+        items INTEGER NOT NULL DEFAULT 0,
+        rate_limited INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (hour, provider, source, endpoint)
+      );
+    `,
+  },
 ];

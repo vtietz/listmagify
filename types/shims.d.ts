@@ -211,6 +211,7 @@ declare module 'next-auth' {
 }
 
 declare module '@tanstack/react-query' {
+  export type QueryKey = readonly unknown[];
   export function useInfiniteQuery<
     TQueryFnData = unknown,
     TError = unknown,
@@ -219,7 +220,7 @@ declare module '@tanstack/react-query' {
     TPageParam = unknown
   >(options: {
     queryKey: TQueryKey;
-    queryFn: (context: { pageParam: TPageParam }) => Promise<TQueryFnData>;
+    queryFn: (context: { pageParam: TPageParam; signal: AbortSignal }) => Promise<TQueryFnData>;
     initialPageParam: TPageParam;
     getNextPageParam: (lastPage: TQueryFnData) => TPageParam | null | undefined;
     enabled?: boolean;
@@ -227,12 +228,15 @@ declare module '@tanstack/react-query' {
     [key: string]: any;
   }): {
     data: { pages: TQueryFnData[]; pageParams: TPageParam[] } | undefined;
-    fetchNextPage: () => Promise<any>;
+    fetchNextPage: (options?: { cancelRefetch?: boolean }) => Promise<any>;
     hasNextPage: boolean;
+    isFetching: boolean;
     isFetchingNextPage: boolean;
+    isFetchNextPageError: boolean;
     isLoading: boolean;
     isError: boolean;
     error: TError | null;
+    errorUpdatedAt: number;
     refetch: () => Promise<any>;
     [key: string]: any;
   };

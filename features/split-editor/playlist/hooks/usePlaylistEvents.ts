@@ -33,8 +33,8 @@ export function usePlaylistEvents({
 
     const isLikedPlaylist = isLikedSongsPlaylist(playlistId);
 
-    const unsubscribeUpdate = eventBus.on('playlist:update', ({ playlistId: id, providerId: eventProviderId }) => {
-      if (id !== playlistId || eventProviderId !== providerId) {
+    const unsubscribeUpdate = eventBus.on('playlist:update', ({ playlistId: id, providerId: eventProviderId, isReloadScheduled }) => {
+      if (id !== playlistId || eventProviderId !== providerId || isReloadScheduled) {
         return;
       }
 

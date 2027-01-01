@@ -4,6 +4,7 @@ import { movePlaylistTracks, replacePlaylistOrder, verifyPlaylistOrder } from '@
 
 const provider = {
   getPlaylistEntries: vi.fn(),
+  getPlaylistDetails: vi.fn(),
   reorderTracks: vi.fn(),
   replacePlaylistTracks: vi.fn(),
 };
@@ -38,6 +39,7 @@ describe('verifyPlaylistOrder', () => {
 describe('movePlaylistTracks', () => {
   it('moves entries in place, each against the previous version', async () => {
     provider.getPlaylistEntries.mockResolvedValue({ uris: uris('spotify', 'abacd'), snapshotId: 's0' });
+    provider.getPlaylistDetails.mockResolvedValue({ snapshotId: 's0' });
     provider.reorderTracks.mockResolvedValueOnce({ snapshotId: 's1' }).mockResolvedValueOnce({ snapshotId: 's2' });
 
     const result = await movePlaylistTracks(
@@ -76,6 +78,16 @@ describe('movePlaylistTracks', () => {
     await movePlaylistTracks(target('tidal'), [{ uri: 'tidal:track:a', positions: [0] }], 3);
 
     expect(applyPlaylistOrder).toHaveBeenCalledExactlyOnceWith('p', { expectedUris: uris('tidal', 'aba'), order: [1, 2, 0] });
+  });
+
+  it('writes nothing when the playlist changed while its entries were read', async () => {
+    provider.getPlaylistEntries.mockResolvedValue({ uris: uris('spotify', 'abc'), snapshotId: 's0' });
+    provider.getPlaylistDetails.mockResolvedValue({ snapshotId: 's1' });
+
+    await expect(
+      movePlaylistTracks(target('spotify'), [{ uri: 'spotify:track:a', positions: [0] }], 3)
+    ).rejects.toBeInstanceOf(PlaylistPositionConflictError);
+    expect(provider.reorderTracks).not.toHaveBeenCalled();
   });
 
   it('writes nothing when a track is no longer at its position', async () => {

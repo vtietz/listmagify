@@ -5,6 +5,7 @@
 
 import { toast } from "@/lib/ui/toast";
 import { reportError, useErrorStore } from "@/lib/errors/store";
+import { useQuotaPauseStore } from "@/lib/errors/quotaPauseStore";
 import { createRateLimitError, createAppError } from "@/lib/errors/types";
 import type { AppError } from "@/lib/errors/types";
 import { describeHttpError, type ResponseSource } from "@/lib/errors/httpErrorHints";
@@ -381,13 +382,23 @@ function reportRateLimit(
 ): { message: string; retryAfterMs: number } {
   const retryAfter = response.headers.get("Retry-After");
   const retryAfterMs = retryAfter ? parseInt(retryAfter, 10) * 1000 : 60 * 60 * 1000;
+  const isQuotaExceeded = data?.quotaExceeded === true;
   const rateLimitError = createRateLimitError(
     retryAfterMs,
     request.requestPath,
     getProviderDisplayName(request.providerId),
-    data?.quotaExceeded === true,
+    isQuotaExceeded,
   );
-  reportAndOpenDialog(rateLimitError, shouldOpenErrorDialog);
+  if (isQuotaExceeded) {
+    // Shown as a banner, whichever request found out about it.
+    useQuotaPauseStore.getState().notePause(
+      request.providerId,
+      { ...rateLimitError, context: { provider: request.providerId } },
+      Date.now() + retryAfterMs,
+    );
+  } else {
+    reportAndOpenDialog(rateLimitError, shouldOpenErrorDialog);
+  }
   return { message: rateLimitError.message, retryAfterMs };
 }
 
@@ -550,6 +561,8 @@ export async function apiFetch<T = any>(
 
     const response = await fetch(resolvedUrl, { ...fetchOptions, headers });
     const data = await parseJsonSafely(response);
+    // Reading the body may have been cut short, which would pass for an empty answer
+    fetchOptions.signal?.throwIfAborted();
 
     // split()[0] is always defined at runtime; ?? needed for noUncheckedIndexedAccess
     const requestPath = url.split("?")[0] ?? url;
@@ -564,6 +577,8 @@ export async function apiFetch<T = any>(
       shouldOpenErrorDialog,
     });
   } catch (error) {
+    // Cancelled by the caller, so neither a network problem nor worth reporting
+    if (fetchOptions.signal?.aborted) throw fetchOptions.signal.reason;
     handleApiFetchCatch(error, perPanelInlineLoginEnabled, url);
   }
 }
@@ -605,6 +620,11 @@ export class ApiError extends Error {
   get isNetworkError(): boolean {
     return this.status === 0;
   }
+}
+
+/** Whether the provider refused a request because of a rate limit or a used-up quota. */
+export function isRateLimitedError(error: unknown): boolean {
+  return error instanceof RateLimitApiError || (isAuthError(error) && error.code === 'rate_limited');
 }
 
 /**

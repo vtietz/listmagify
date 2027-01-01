@@ -20,6 +20,9 @@ import { useMobileOverlayStore } from '@/components/split-editor/mobile/MobileBo
 import type { MobileOverlay } from '@/components/split-editor/mobile/MobileBottomNav';
 import {
   getPlaybackPollInterval,
+  isPlaybackPollingBlocked,
+  notePlaybackActivity,
+  trackPlaybackActivity,
   type DevicesResponse,
   type PlaybackResponse,
   type ControlResponse,
@@ -117,6 +120,7 @@ function useAutoAdvancePlayback({
       }),
     })
       .then(() => {
+        notePlaybackActivity();
         setPlaybackContext({
           ...context,
           currentIndex: nextIndex,
@@ -550,11 +554,16 @@ export function useSpotifyPlayer(options?: UseSpotifyPlayerOptions) {
       const data = await apiFetch<PlaybackResponse>(`/api/player/state?provider=${providerId}`, {
         suppressErrorDialog: true, // Background polling must not interrupt with a dialog
       });
+      trackPlaybackActivity(data.playback?.isPlaying ?? false);
       return data.playback;
     },
     enabled: shouldPollPlaybackState,
     refetchInterval: ({ state }: { state: { error: unknown; errorUpdatedAt: number } }) => (
       shouldPollPlaybackState ? getPlaybackPollInterval(state.error, state.errorUpdatedAt) : false
+    ),
+    // Polling stops when idle and in hidden tabs, so catch up when the user comes back.
+    refetchOnWindowFocus: ({ state }: { state: { error: unknown; errorUpdatedAt: number } }) => (
+      !isPlaybackPollingBlocked(state.error, state.errorUpdatedAt)
     ),
     staleTime: 2000,
     retry: false, // Don't retry on auth errors
@@ -606,6 +615,7 @@ export function useSpotifyPlayer(options?: UseSpotifyPlayerOptions) {
       });
     },
     onSuccess: () => {
+      notePlaybackActivity();
       // Refetch playback state after control action
       setTimeout(() => {
         queryClient.invalidateQueries({ queryKey: ['playback-state', providerId] });

@@ -114,6 +114,21 @@ async function moveInPlace(
   return { snapshotId };
 }
 
+/**
+ * Reading a long playlist takes a while. Providers apply positions to the latest version,
+ * whichever version the request names, so a change meanwhile would move other tracks.
+ */
+async function requireUnchangedSince(
+  { provider, providerId, playlistId }: PlaylistTarget,
+  snapshotId: string | null
+): Promise<void> {
+  if (!snapshotId) return;
+  const current = await provider.getPlaylistDetails(playlistId, 'snapshot_id');
+  if (current.snapshotId !== snapshotId) {
+    throw new PlaylistPositionConflictError(providerId);
+  }
+}
+
 function requireEntriesAt(
   { uris }: PlaylistEntries,
   tracks: PositionedTrackRemoval[],
@@ -148,6 +163,7 @@ export async function movePlaylistTracks(
 
   const moves = planMovesToTarget(positions, toIndex);
   if (moves.length === 0 || !provider.applyPlaylistOrder) {
+    if (moves.length > 0) await requireUnchangedSince(target, entries.snapshotId);
     return moveInPlace(target, moves, entries.snapshotId);
   }
 

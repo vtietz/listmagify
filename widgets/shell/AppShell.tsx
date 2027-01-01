@@ -16,6 +16,7 @@ import { usePanelFocusStore } from "@features/split-editor/browse/hooks/usePanel
 import { useAuthSummary } from '@features/auth/hooks/useAuth';
 import { SpotifyPlayer } from "@features/player/ui";
 import { BrowsePanel } from "@/components/split-editor/browse/BrowsePanel";
+import { QuotaPauseBanner } from "@/components/errors";
 import { AppLogo } from "@/components/ui/app-logo";
 import { AppFooter } from "@/components/ui/app-footer";
 import { AnyAuthGuard } from "@/components/auth/AnyAuthGuard";
@@ -266,50 +267,53 @@ function Header({ title: _title }: { title: string }) {
   const supportsPlayerToggle = supportsPlayerAndCompare && authSummary.spotify.code === 'ok';
   
   return (
-    <header className="h-12 flex items-center justify-between px-4 border-b">
-      <AppLogo size="sm" />
+    <>
+      <header className="h-12 flex items-center justify-between px-4 border-b">
+        <AppLogo size="sm" />
 
-      <nav className="flex flex-1 items-center justify-end gap-1 text-sm min-w-0">
-        {/* Only show nav items when authenticated */}
-        {authenticated && (
-          <>
-            <AdaptiveNav
-              isPhone={isPhone}
-              showSecureLinks={authSummary.anyAuthenticated}
-              multipleProvidersConnected={authSummary.spotify.code === 'ok' && authSummary.tidal.code === 'ok'}
-              pathname={pathname}
-              hasStatsAccess={hasStatsAccess}
-              isBrowseOpen={isBrowseOpen}
-              toggleBrowse={toggleBrowse}
-              supportsBrowse={!isLandingPage && !isPlaylistsActive && !isAdminActive}
-              isPlayerVisible={isPlayerVisible}
-              togglePlayerVisible={togglePlayerVisible}
-              supportsPlayer={supportsPlayerToggle}
-              isCompact={isCompact}
-              setCompact={setCompact}
-              isAutoScrollText={isAutoScrollText}
-              setAutoScrollText={setAutoScrollText}
-              isCompareEnabled={isCompareEnabled}
-              setCompareEnabled={(value) => {
-                if (value) {
-                  enableCompare();
-                } else {
-                  disableCompare();
-                }
-              }}
-              supportsCompare={supportsPlayerAndCompare}
-              markerStats={markerStats}
-              clearAllMarkers={clearAllMarkers}
-            />
-            <div className="shrink-0">
-              <HeaderProviderStatus />
-            </div>
-          </>
-        )}
+        <nav className="flex flex-1 items-center justify-end gap-1 text-sm min-w-0">
+          {/* Only show nav items when authenticated */}
+          {authenticated && (
+            <>
+              <AdaptiveNav
+                isPhone={isPhone}
+                showSecureLinks={authSummary.anyAuthenticated}
+                multipleProvidersConnected={authSummary.spotify.code === 'ok' && authSummary.tidal.code === 'ok'}
+                pathname={pathname}
+                hasStatsAccess={hasStatsAccess}
+                isBrowseOpen={isBrowseOpen}
+                toggleBrowse={toggleBrowse}
+                supportsBrowse={!isLandingPage && !isPlaylistsActive && !isAdminActive}
+                isPlayerVisible={isPlayerVisible}
+                togglePlayerVisible={togglePlayerVisible}
+                supportsPlayer={supportsPlayerToggle}
+                isCompact={isCompact}
+                setCompact={setCompact}
+                isAutoScrollText={isAutoScrollText}
+                setAutoScrollText={setAutoScrollText}
+                isCompareEnabled={isCompareEnabled}
+                setCompareEnabled={(value) => {
+                  if (value) {
+                    enableCompare();
+                  } else {
+                    disableCompare();
+                  }
+                }}
+                supportsCompare={supportsPlayerAndCompare}
+                markerStats={markerStats}
+                clearAllMarkers={clearAllMarkers}
+              />
+              <div className="shrink-0">
+                <HeaderProviderStatus />
+              </div>
+            </>
+          )}
         
-        {/* Show Login button when not authenticated */}
-        {!loading && !authenticated && <LoginButton />}
-      </nav>
-    </header>
+          {/* Show Login button when not authenticated */}
+          {!loading && !authenticated && <LoginButton />}
+        </nav>
+      </header>
+      <QuotaPauseBanner />
+    </>
   );
 }

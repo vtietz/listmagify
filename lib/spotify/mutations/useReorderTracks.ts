@@ -9,7 +9,6 @@ import {
   playlistTracksInfiniteByProvider,
 } from '@/lib/api/queryKeys';
 import { applyReorderToInfinitePages } from '@/lib/dnd/sortUtils';
-import { eventBus } from '@/lib/sync/eventBus';
 import { toast } from '@/lib/ui/toast';
 import { DEFAULT_MUSIC_PROVIDER_ID } from '@/lib/music-provider/providerId';
 
@@ -23,8 +22,8 @@ import {
   cancelPlaylistQueries,
   snapshotPlaylistCaches,
   rollbackPlaylistCaches,
-  updateLegacySnapshotId,
 } from './helpers';
+import { finishReorder, reloadOutsideDrag } from './reorderReload';
 
 export function useReorderTracks() {
   const queryClient = useQueryClient();
@@ -90,32 +89,7 @@ export function useReorderTracks() {
     },
     onSuccess: (data: MutationResponse, params: ReorderTracksParams) => {
       const providerId = params.providerId ?? DEFAULT_MUSIC_PROVIDER_ID;
-      // Update snapshotId to keep cache in sync with server
-      updateLegacySnapshotId(queryClient, params.playlistId, data.snapshotId, providerId);
-
-      // Update snapshotId in infinite query pages
-      const currentData = queryClient.getQueryData<InfinitePlaylistData>(
-        playlistTracksInfiniteByProvider(params.playlistId, providerId)
-      );
-      if (currentData?.pages) {
-        const updatedData = {
-          ...currentData,
-          pages: currentData.pages.map((page) => ({
-            ...page,
-            snapshotId: data.snapshotId,
-          })),
-        };
-        queryClient.setQueryData(
-          playlistTracksInfiniteByProvider(params.playlistId, providerId),
-          updatedData
-        );
-      }
-
-      eventBus.emit('playlist:update', {
-        playlistId: params.playlistId,
-        providerId,
-        cause: 'reorder',
-      });
+      finishReorder(queryClient, params.playlistId, providerId, data.snapshotId);
       // Success - no toast needed
     },
     onError: (
@@ -126,6 +100,8 @@ export function useReorderTracks() {
       const providerId = params.providerId ?? DEFAULT_MUSIC_PROVIDER_ID;
       // Rollback both caches
       rollbackPlaylistCaches(queryClient, params.playlistId, providerId, context);
+      // The failure may come from a changed playlist, and this move may have stopped a reload
+      reloadOutsideDrag(queryClient, playlistTracksInfiniteByProvider(params.playlistId, providerId));
       toast.error(error instanceof Error ? error.message : 'Failed to reorder tracks');
     },
   });

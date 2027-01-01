@@ -165,10 +165,13 @@ export const useSavedTracksStore = create<SavedTracksIndexState>()(
         };
       }),
       
-      reset: () => set((state) => ({
-        ...initialState,
-        providerId: state.providerId,
-      })),
+      reset: () => {
+        notLikedCheckedAt.clear();
+        set((state) => ({
+          ...initialState,
+          providerId: state.providerId,
+        }));
+      },
     }),
     {
       name: 'liked-tracks-cache',
@@ -194,6 +197,22 @@ const MAX_CONTAINS_BATCH = 50;
  * Debounce delay for ensureCoverage calls (ms)
  */
 const ENSURE_COVERAGE_DEBOUNCE = 300;
+
+/**
+ * Tracks known not to be liked, so they are not checked again on every change of a
+ * playlist. Forgotten after a while, because they can be liked in other apps.
+ */
+const NOT_LIKED_MAX_AGE_MS = 30 * 60 * 1000;
+const notLikedCheckedAt = new Map<string, number>();
+
+function rememberNotLiked(providerId: MusicProviderId, ids: string[]): void {
+  ids.forEach((id) => notLikedCheckedAt.set(`${providerId}:${id}`, Date.now()));
+}
+
+function isKnownNotLiked(providerId: MusicProviderId, id: string): boolean {
+  const checkedAt = notLikedCheckedAt.get(`${providerId}:${id}`);
+  return checkedAt !== undefined && Date.now() - checkedAt < NOT_LIKED_MAX_AGE_MS;
+}
 
 /**
  * Retry for transient /contains failures (e.g. server still indexing the library).
@@ -387,6 +406,7 @@ export function useSavedTracksIndex(providerId?: MusicProviderId) {
         && isTrackIdCompatibleWithProvider(id, activeProviderId)
         && !likedSetRef.current.has(id)
         && !pendingSetRef.current.has(id)
+        && !isKnownNotLiked(activeProviderId, id)
     );
     
     if (unknownIds.length === 0) return;
@@ -429,17 +449,17 @@ export function useSavedTracksIndex(providerId?: MusicProviderId) {
         
         // Process results and update likedSet
         const likedIdsFound: string[] = [];
+        const notLikedIds: string[] = [];
         batches.forEach((batch, batchIndex) => {
           const booleans = results[batchIndex];
           if (booleans) {
             batch.forEach((id, idIndex) => {
-              if (booleans[idIndex]) {
-                likedIdsFound.push(id);
-              }
+              (booleans[idIndex] ? likedIdsFound : notLikedIds).push(id);
             });
           }
         });
         
+        rememberNotLiked(activeProviderId, notLikedIds);
         if (likedIdsFound.length > 0) {
           addToLikedSet(likedIdsFound);
         }
@@ -486,6 +506,7 @@ export function useSavedTracksIndex(providerId?: MusicProviderId) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ids: [trackId] }),
         });
+        rememberNotLiked(activeProviderId, [trackId]);
       } else {
         await apiFetch(`/api/tracks/save?provider=${activeProviderId}`, {
           method: 'PUT',

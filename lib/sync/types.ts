@@ -198,6 +198,8 @@ export interface SyncApplyResult {
   removed: number;
   unresolved: UnresolvedTrackInfo[];
   errors: string[];
+  /** When a quota used up on the way resets (epoch ms): trying again earlier is pointless */
+  quotaResetAt?: number;
   /** Per provider: providerTrackId -> sync key of the plan item it was added for */
   addedKeys?: Partial<Record<MusicProviderId, Record<string, string>>>;
 }

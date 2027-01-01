@@ -1,10 +1,12 @@
 import { getMusicProvider } from '@/lib/music-provider';
 import { toProviderTrackId, toProviderTrackUri } from '@/lib/music-provider/trackCodec';
 import type { MusicProvider, MusicProviderId } from '@/lib/music-provider/types';
-import { materializeCanonicalTrackIds } from '@/lib/recs/materialize';
+import { materializeCanonicalTrackIds, type MaterializeProviderAdapter } from '@/lib/recs/materialize';
 import type { SyncDiffItem, UnresolvedTrackInfo } from '@/lib/sync/types';
 import { createSyncMaterializeAdapter } from '@/lib/sync/materializeAdapter';
 import { isLikedSongsPlaylist } from '@/lib/sync/likedSongs';
+import { RateLimitError } from '@/lib/spotify/rateLimit';
+import { ApplyErrors, errorMessage } from '@/lib/sync/applyErrors';
 import { applyBatchedLikedAdds, applyBatchedLikedRemoves } from '@/lib/sync/applyLikedTracks';
 import { requiresLikedTracksVerification } from '@/lib/music-provider/capabilities';
 import { isReAddableUri } from '@/lib/music-provider/playlistEntries';
@@ -25,6 +27,8 @@ export interface SideResult {
   removed: number;
   unresolved: UnresolvedEntry[];
   errors: string[];
+  /** When a quota used up on the way resets (epoch ms) */
+  quotaResetAt?: number;
   /** providerTrackId -> sync key of the plan item it was resolved for */
   addedKeys: Record<string, string>;
 }
@@ -32,7 +36,6 @@ export interface SideResult {
 interface ResolveResult {
   uris: string[];
   unresolved: UnresolvedEntry[];
-  errors: string[];
   keyByTrackId: Record<string, string>;
 }
 
@@ -44,17 +47,28 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return chunks;
 }
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+/** A track whose search fails only counts as not found, which would hide a used-up quota. */
+function noteQuotaErrors(adapter: MaterializeProviderAdapter, errors: ApplyErrors): MaterializeProviderAdapter {
+  return {
+    async searchTrack(query) {
+      try {
+        return await adapter.searchTrack(query);
+      } catch (err) {
+        errors.noteCause(err);
+        throw err;
+      }
+    },
+  };
 }
 
 async function resolveAddUris(
   adds: SyncDiffItem[],
   targetProvider: MusicProvider,
   targetProviderId: MusicProviderId,
+  errors: ApplyErrors,
 ): Promise<ResolveResult> {
   if (adds.length === 0) {
-    return { uris: [], unresolved: [], errors: [], keyByTrackId: {} };
+    return { uris: [], unresolved: [], keyByTrackId: {} };
   }
 
   const preResolved = adds.filter((i) => i.resolvedTargetTrackId && i.materializeStatus === 'resolved');
@@ -79,11 +93,10 @@ async function resolveAddUris(
     canonicalTrackId: i.canonicalTrackId,
     reason: 'not_found' as const,
   }));
-  const errors: string[] = [];
 
   if (needsResolution.length > 0) {
     const canonicalTrackIds = needsResolution.map((item) => item.canonicalTrackId);
-    const adapter = createSyncMaterializeAdapter(targetProvider, targetProviderId);
+    const adapter = noteQuotaErrors(createSyncMaterializeAdapter(targetProvider, targetProviderId), errors);
 
     try {
       const result = await materializeCanonicalTrackIds({
@@ -91,6 +104,9 @@ async function resolveAddUris(
         canonicalTrackIds,
         adapter,
       });
+      if (errors.quotaResetAt !== undefined) {
+        errors.add('Not all tracks could be searched: the provider quota is used up');
+      }
 
       uris.push(...result.trackIds.map((id) => toProviderTrackUri(targetProviderId, id)));
       // trackIds follow the order of the resolved canonical IDs
@@ -109,11 +125,11 @@ async function resolveAddUris(
         canonicalTrackId: id,
         reason: 'materialize_failed' as const,
       })));
-      errors.push(`Materialize failed: ${errorMessage(err)}`);
+      errors.add(`Materialize failed: ${errorMessage(err)}`, err);
     }
   }
 
-  return { uris, unresolved, errors, keyByTrackId };
+  return { uris, unresolved, keyByTrackId };
 }
 
 function resolveRemoveUris(
@@ -141,8 +157,8 @@ async function applyBatchedPlaylistAdds(
   uris: string[],
   provider: MusicProvider,
   playlistId: string,
-): Promise<{ count: number; errors: string[] }> {
-  const errors: string[] = [];
+  errors: ApplyErrors,
+): Promise<number> {
   let count = 0;
 
   for (const batch of chunk(uris, BATCH_SIZE)) {
@@ -150,19 +166,19 @@ async function applyBatchedPlaylistAdds(
       await provider.addTracks({ playlistId, trackUris: batch });
       count += batch.length;
     } catch (err) {
-      errors.push(`Add batch failed (${batch.length} tracks): ${errorMessage(err)}`);
+      errors.add(`Add batch failed (${batch.length} tracks): ${errorMessage(err)}`, err);
     }
   }
 
-  return { count, errors };
+  return count;
 }
 
 async function applyBatchedPlaylistRemoves(
   uris: string[],
   provider: MusicProvider,
   playlistId: string,
-): Promise<{ count: number; errors: string[] }> {
-  const errors: string[] = [];
+  errors: ApplyErrors,
+): Promise<number> {
   let count = 0;
 
   for (const batch of chunk(uris, BATCH_SIZE)) {
@@ -170,11 +186,11 @@ async function applyBatchedPlaylistRemoves(
       await provider.removePlaylistTracks(playlistId, batch);
       count += batch.length;
     } catch (err) {
-      errors.push(`Remove batch failed (${batch.length} tracks): ${errorMessage(err)}`);
+      errors.add(`Remove batch failed (${batch.length} tracks): ${errorMessage(err)}`, err);
     }
   }
 
-  return { count, errors };
+  return count;
 }
 
 async function filterAlreadyPresent(
@@ -183,6 +199,7 @@ async function filterAlreadyPresent(
   providerId: MusicProviderId,
   playlistId: string,
   isLiked: boolean,
+  errors: ApplyErrors,
 ): Promise<string[]> {
   if (uris.length === 0) return uris;
 
@@ -218,6 +235,11 @@ async function filterAlreadyPresent(
     }
     return filtered;
   } catch (err) {
+    // Adding has a limit of its own and may still work, which would duplicate tracks.
+    if (err instanceof RateLimitError) {
+      errors.add(`Tracks not added (${uris.length}), could not check which are already there: ${errorMessage(err)}`, err);
+      return [];
+    }
     console.warn('[sync/apply] failed to fetch existing track URIs, proceeding without dedup', {
       error: errorMessage(err),
     });
@@ -236,11 +258,12 @@ export async function addTrackUrisToPlaylist(
   playlistId: string,
 ): Promise<{ added: number; errors: string[] }> {
   const isLiked = isLikedSongsPlaylist(playlistId);
-  const toAdd = await filterAlreadyPresent(uris, provider, providerId, playlistId, isLiked);
-  const result = isLiked
-    ? await applyBatchedLikedAdds(toAdd, provider, providerId)
-    : await applyBatchedPlaylistAdds(toAdd, provider, playlistId);
-  return { added: result.count, errors: result.errors };
+  const errors = new ApplyErrors();
+  const toAdd = await filterAlreadyPresent(uris, provider, providerId, playlistId, isLiked, errors);
+  const added = isLiked
+    ? await applyBatchedLikedAdds(toAdd, provider, providerId, errors)
+    : await applyBatchedPlaylistAdds(toAdd, provider, playlistId, errors);
+  return { added, errors: errors.messages };
 }
 
 /**
@@ -379,14 +402,14 @@ export async function applySide(
   const adds = items.filter((i) => i.action === 'add');
   const removes = items.filter((i) => i.action === 'remove');
 
-  const resolved = await resolveAddUris(adds, provider, providerId);
+  const errors = new ApplyErrors();
+  const resolved = await resolveAddUris(adds, provider, providerId, errors);
   const removeResolved = resolveRemoveUris(removes, providerId);
 
   const allUnresolved = [...resolved.unresolved, ...removeResolved.unresolved]
     .map((entry) => ({ ...entry, targetProvider: providerId }));
-  const allErrors = [...resolved.errors];
 
-  const addUris = await filterAlreadyPresent(resolved.uris, provider, providerId, playlistId, isLiked);
+  const addUris = await filterAlreadyPresent(resolved.uris, provider, providerId, playlistId, isLiked, errors);
 
   if (addUris.length > 0) {
     console.debug('[sync/apply] applying additions', {
@@ -397,10 +420,9 @@ export async function applySide(
     });
   }
 
-  const addResult = isLiked
-    ? await applyBatchedLikedAdds(addUris, provider, providerId)
-    : await applyBatchedPlaylistAdds(addUris, provider, playlistId);
-  allErrors.push(...addResult.errors);
+  const added = isLiked
+    ? await applyBatchedLikedAdds(addUris, provider, providerId, errors)
+    : await applyBatchedPlaylistAdds(addUris, provider, playlistId, errors);
 
   if (removeResolved.uris.length > 0) {
     console.debug('[sync/apply] applying removals', {
@@ -411,24 +433,24 @@ export async function applySide(
     });
   }
 
-  const removeResult = isLiked
-    ? await applyBatchedLikedRemoves(removeResolved.uris, provider, providerId)
-    : await applyBatchedPlaylistRemoves(removeResolved.uris, provider, playlistId);
-  allErrors.push(...removeResult.errors);
+  const removed = isLiked
+    ? await applyBatchedLikedRemoves(removeResolved.uris, provider, providerId, errors)
+    : await applyBatchedPlaylistRemoves(removeResolved.uris, provider, playlistId, errors);
 
   if (!isLiked && desiredOrder && desiredOrder.length > 0) {
     try {
       await reorderPlaylist(provider, providerId, playlistId, desiredOrder, { ...trackKeys, ...resolved.keyByTrackId });
     } catch (err) {
-      allErrors.push(`Reorder failed: ${errorMessage(err)}`);
+      errors.add(`Reorder failed: ${errorMessage(err)}`, err);
     }
   }
 
   return {
-    added: addResult.count,
-    removed: removeResult.count,
+    added,
+    removed,
     unresolved: allUnresolved,
-    errors: allErrors,
+    errors: errors.messages,
+    ...(errors.quotaResetAt === undefined ? {} : { quotaResetAt: errors.quotaResetAt }),
     addedKeys: resolved.keyByTrackId,
   };
 }
