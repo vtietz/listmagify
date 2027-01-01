@@ -3,8 +3,6 @@
 import { useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { useDeviceType } from '@shared/hooks/useDeviceType';
-import { useAutoScrollPlayStore, useHydratedAutoScrollPlay } from '@features/split-editor/hooks/useAutoScrollPlayStore';
-import { usePlayerStore } from '@features/player/hooks/usePlayerStore';
 import {
   type PanelToolbarProps,
   type ResolvedPanelToolbarProps,
@@ -79,8 +77,6 @@ function PanelToolbarInner({
   });
   const { isPhone } = useDeviceType();
   const pathname = usePathname();
-  const autoScrollEnabled = useHydratedAutoScrollPlay();
-  const toggleAutoScroll = useAutoScrollPlayStore((s) => s.toggle);
 
   const showSplitCommands = !isPhone;
   const isLastPanel = panelCount <= 1;
@@ -88,8 +84,6 @@ function PanelToolbarInner({
   const canCloseLastPanel = isPlaylistDetailRoute;
   const disableClose = !isPhone && isLastPanel && !canCloseLastPanel;
   const canPlayInProvider = providerId === 'spotify';
-  const isPlaybackActive = usePlayerStore((s) => Boolean(s.playbackState?.isPlaying));
-  const showAutoScrollToggle = canPlayInProvider && isPlayingPanel && isPlaybackActive;
 
   const navItems = useToolbarNavItems({
     playlistId,
@@ -112,9 +106,6 @@ function PanelToolbarInner({
     isSavingOrder,
     insertionMarkerCount,
     onClearInsertionMarkers,
-    showAutoScrollToggle,
-    autoScrollEnabled,
-    toggleAutoScroll,
     onLockToggle,
     onExportCsv,
     onImportCsv,

@@ -63,6 +63,32 @@ function isDeleteKey(key: string): boolean {
   return key === 'Delete' || key === 'Backspace';
 }
 
+function isSelectAllShortcut(event: KeyboardEvent<HTMLDivElement>): boolean {
+  return (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a';
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function selectAllUnlessEditing(event: KeyboardEvent<HTMLDivElement>, selectAll: () => void) {
+  if (isEditableTarget(event.target)) {
+    return;
+  }
+  event.preventDefault();
+  selectAll();
+}
+
+function scrollTrackIntoView(virtualizer: Virtualizer<any, any>, index: number, isCompact: boolean) {
+  const headerOffset = isCompact ? TABLE_HEADER_HEIGHT_COMPACT : TABLE_HEADER_HEIGHT;
+  const rowHeight = isCompact ? TRACK_ROW_HEIGHT_COMPACT : TRACK_ROW_HEIGHT;
+  scrollToIndexIfOutOfView(virtualizer, index, headerOffset, rowHeight);
+}
+
 function getArrowDirection(key: string): 1 | -1 | null {
   if (key === 'ArrowDown') {
     return 1;
@@ -253,6 +279,13 @@ export function useTrackListSelection({
         return;
       }
 
+      if (isSelectAllShortcut(event)) {
+        selectAllUnlessEditing(event, () =>
+          setSelection(panelId, filteredTracks.map((track, i) => selectionKey(track, i)))
+        );
+        return;
+      }
+
       const direction = getArrowDirection(event.key);
       if (direction === null) {
         return;
@@ -278,9 +311,7 @@ export function useTrackListSelection({
       }
       const nextSelectionId = selectionKey(nextTrack, nextIndex);
 
-      const headerOffset = isCompact ? TABLE_HEADER_HEIGHT_COMPACT : TABLE_HEADER_HEIGHT;
-      const rowHeight = isCompact ? TRACK_ROW_HEIGHT_COMPACT : TRACK_ROW_HEIGHT;
-      scrollToIndexIfOutOfView(virtualizer, nextIndex, headerOffset, rowHeight);
+      scrollTrackIntoView(virtualizer, nextIndex, isCompact);
 
       if (event.shiftKey) {
         applyKeyboardRangeSelection({

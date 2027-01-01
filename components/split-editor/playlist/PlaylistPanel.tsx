@@ -8,8 +8,6 @@ import { useAddToMarkers } from '@features/split-editor/playlist/hooks/useAddToM
 import { usePlaylistSelectionMenu } from '@features/split-editor/playlist/hooks/usePlaylistSelectionMenu';
 import { useVirtualizerRegistration } from '@features/split-editor/hooks/useVirtualizerRegistration';
 import { usePlayerStore } from '@features/player/hooks/usePlayerStore';
-import { useHydratedAutoScrollPlay } from '@features/split-editor/hooks/useAutoScrollPlayStore';
-import { useAutoScrollPlayback } from '@features/split-editor/hooks/useAutoScrollPlayback';
 import { useDndStateStore } from '@features/dnd';
 import { useProviderPanelGuardState } from '@/components/auth/ProviderPanelGuard';
 import { OverlaySignInCTA } from '@/components/auth/OverlaySignInCTA';
@@ -437,18 +435,6 @@ export function PlaylistPanel({
     isPlayingPanel,
     playbackState,
     filteredTracks: state.filteredTracks,
-  });
-
-  const autoScrollEnabled = useHydratedAutoScrollPlay();
-
-  useAutoScrollPlayback({
-    panelId,
-    isPlayingPanel,
-    autoScrollEnabled,
-    playbackState,
-    filteredTracks: state.filteredTracks,
-    virtualizer: state.virtualizer,
-    playlistId: state.playlistId,
   });
 
   const togglePoint = useInsertionPointsStore((s) => s.togglePoint);
